@@ -227,3 +227,16 @@ def test_autoteste_do_aplicativo(ponte, monkeypatch):
     quebrado = next(i for i in r["itens"] if i["item"] == "Proteção do certificado")
     assert not r["tudo_certo"] and quebrado["ok"] is False and quebrado["detalhe"]
     assert next(i for i in r["itens"] if i["item"] == "Geração do PDF")["ok"]
+
+
+def test_demonstracao_e_marcada_e_o_certificado_de_mentira_so_existe_nela(ponte, governo):
+    assert chama("estado")["demonstracao"] is False
+    assert "demonstração" in falha("certificado_demonstracao")["erro"]
+    ponte._transporte = governo  # como a demonstração faz: o governo simulado é o transporte do emissor
+    P.iniciar(emissor=ponte, demonstracao=True)
+    e = chama("certificado_demonstracao")
+    assert e["demonstracao"] and e["certificado"]["titular"] == "CERTIFICADO DE DEMONSTRACAO"
+    assert e["certificado"]["documento"] == "11.222.333/0001-81"
+    assert chama("testar_conexao")["texto"].startswith("Demonstração: governo simulado.")
+    r = chama("emitir", nota=FORM)
+    assert r["ok"] and r["demonstracao"] is True

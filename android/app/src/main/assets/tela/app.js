@@ -24,6 +24,9 @@ function api(metodo, argumentos = {}) {
       window.Nativo.chamar(id, metodo, JSON.stringify(argumentos));
     });
   }
+  if (window.PonteWeb) {  // versão do navegador: o núcleo roda num Web Worker (web/web.js)
+    return window.PonteWeb.chamar(metodo, argumentos).then((r) => { if (r.ok) return r.dado; const erro = new Error(r.erro); erro.detalhe = r.detalhe || ""; throw erro; });
+  }
   // No computador (conferência da tela): a mesma ponte atrás de um servidor local.
   return fetch("/api/" + metodo, { method: "POST", body: JSON.stringify(argumentos) })
     .then((r) => r.json())
@@ -54,6 +57,7 @@ function escolherArquivo() {
 function nativo(acao, ...args) {
   if (noAparelho) return window.Nativo[acao](...args);
   if (acao === "copiar") return navigator.clipboard && navigator.clipboard.writeText(args[0]);
+  if (window.PonteWeb && (acao === "compartilhar" || acao === "abrir")) return window.PonteWeb.abrir(args[0], args[1], args[2]);
   if (acao === "compartilhar" || acao === "abrir") window.open("/arquivo?caminho=" + encodeURIComponent(args[0]), "_blank");
 }
 
@@ -181,8 +185,8 @@ function formVazio() {
 async function atualizaEstado() {
   S.estado = await api("estado");
   const selo = $("#selo");
-  selo.textContent = S.estado.teste ? "TESTE" : "PRODUÇÃO";
-  selo.className = S.estado.teste ? "teste" : "producao";
+  selo.textContent = S.estado.demonstracao ? "DEMONSTRAÇÃO" : S.estado.teste ? "TESTE" : "PRODUÇÃO";
+  selo.className = S.estado.teste || S.estado.demonstracao ? "teste" : "producao";
 }
 
 function ir(aba) {
@@ -201,6 +205,14 @@ async function desenha() {
     const conteudo = await telas[S.aba]();
     pagina.replaceChildren(...[conteudo].flat().filter(Boolean));
   } catch (e) { pagina.replaceChildren(aviso("erro", e.message)); }
+}
+
+const LINK_APK = "https://github.com/amx11/nota-direta/releases/latest";
+function avisoDemonstracao() {
+  if (!S.estado || !S.estado.demonstracao) return null;
+  return h("div", { class: "aviso neutro" },
+    "Demonstração no navegador: tudo funciona como no aplicativo, mas o envio ao governo é simulado e nada fica guardado ao fechar a página. Para emitir de verdade, instale o aplicativo Android. ",
+    h("a", { href: LINK_APK, target: "_blank", rel: "noopener" }, "Baixar o aplicativo"));
 }
 
 // --- Nova nota -----------------------------------------------------------------------------
@@ -246,6 +258,7 @@ async function telaNota() {
   const partes = [
     h("h1", {}, S.id ? "Corrigir nota" : "Nova nota"),
     h("p", { class: "fraco" }, "Três passos: para quem, o que foi feito e quanto."),
+    avisoDemonstracao(),
     est.configurado ? null : h("div", {}, aviso("atencao", "Antes de emitir, cadastre " + est.falta.join(" e ") + "."), botao("Configurar agora", () => ir("empresa"))),
     est.configurado ? null : h("div", { style: "height:16px" }),
 
@@ -290,7 +303,7 @@ async function telaNota() {
     $("#pagina").classList.add("com-barra");
     document.body.append(h("div", { id: "barra" }, h("div", { class: "interno" },
       h("div", { class: "total" }, h("small", {}, "Valor da nota"), h("strong", { id: "barra-valor" }, "R$ 0,00")),
-      h("button", { type: "button", class: "botao principal", id: "emitir", disabled: true, onclick: emitir }, est.teste ? "Emitir teste" : "Emitir"))));
+      h("button", { type: "button", class: "botao principal", id: "emitir", disabled: true, onclick: emitir }, est.demonstracao ? "Simular" : est.teste ? "Emitir teste" : "Emitir"))));
     conferir();
   }, 0);
   return partes;
@@ -310,7 +323,8 @@ function desenhaResumo() {
     r.motivo_endereco ? aviso("neutro", "Esta nota precisa do cliente identificado, com endereço: " + r.motivo_endereco + ".") : null,
     r.problemas.length ? aviso("atencao", "Falta para emitir:\n" + r.problemas.slice(0, 6).map((p) => "- " + p.texto).join("\n")) : null,
     r.avisos.length ? aviso("neutro", r.avisos.join("\n")) : null,
-    S.estado.teste ? h("p", { class: "fraco" }, "Ambiente de teste: a nota não tem valor fiscal.") : null);
+    S.estado.demonstracao ? h("p", { class: "fraco" }, "Demonstração: o envio ao governo é simulado.")
+      : S.estado.teste ? h("p", { class: "fraco" }, "Ambiente de teste: a nota não tem valor fiscal.") : null);
 }
 
 async function salvarRascunho() {
@@ -323,7 +337,7 @@ async function salvarRascunho() {
 
 async function emitir() {
   try {
-    const r = await comEspera("Assinando e enviando a nota ao governo", () => api("emitir", { nota: S.form, id: S.id }));
+    const r = await comEspera(S.estado.demonstracao ? "Assinando a nota e simulando o envio" : "Assinando e enviando a nota ao governo", () => api("emitir", { nota: S.form, id: S.id }));
     S.id = r.id;
     if (!r.ok && r.situacao === "rascunho" && r.problemas.length) {
       abrirFolha("Dados para corrigir", [aviso("atencao", r.problemas.map((p) => "- " + p.texto).join("\n")), botao("Voltar e corrigir", fecharFolha, "principal")]);
@@ -340,8 +354,9 @@ function telaResultado() {
   const emitida = r.ok && r.situacao === "autorizada";
   if (emitida) {
     return [
-      h("h1", {}, "Nota emitida" + (r.teste ? " (teste)" : "")),
-      aviso(r.teste ? "atencao" : "certo", r.texto + (r.teste ? " Emitida no ambiente de teste: não tem valor fiscal." : " O governo já registrou a nota.")),
+      h("h1", {}, r.demonstracao ? "Nota de demonstração" : "Nota emitida" + (r.teste ? " (teste)" : "")),
+      r.demonstracao ? aviso("atencao", "Simulação: esta nota NÃO foi enviada ao governo e não tem valor fiscal. No aplicativo Android ela é enviada de verdade.")
+        : aviso(r.teste ? "atencao" : "certo", r.texto + (r.teste ? " Emitida no ambiente de teste: não tem valor fiscal." : " O governo já registrou a nota.")),
       h("section", { class: "cartao" },
         h("dl", { class: "dados" },
           h("div", {}, h("dt", {}, "Número"), h("dd", {}, r.numero)),
@@ -350,8 +365,8 @@ function telaResultado() {
           h("div", {}, h("dt", {}, "Chave de acesso"), h("dd", {}, r.chave))),
         r.mensagens.length ? aviso("neutro", "Avisos do governo:\n" + r.mensagens.join("\n")) : null,
         h("div", { class: "botoes" },
-          botao("Enviar a nota ao cliente", () => arquivo(r.id, "pdf", "compartilhar"), "principal"),
-          botao("Abrir o PDF", () => arquivo(r.id, "pdf", "abrir")),
+          window.PonteWeb ? null : botao("Enviar a nota ao cliente", () => arquivo(r.id, "pdf", "compartilhar"), "principal"),
+          botao("Abrir o PDF", () => arquivo(r.id, "pdf", "abrir"), window.PonteWeb ? "principal" : ""),
           botao("Copiar a chave de acesso", () => { nativo("copiar", r.chave); recado("Chave copiada"); }))),
       botao("Emitir outra nota", novaNota),
     ];
@@ -680,12 +695,17 @@ async function telaEmpresa() {
   return [
     h("h1", {}, "Minha empresa"),
     h("p", { class: "fraco" }, "Preenchidos uma vez, valem para todas as notas."),
+    avisoDemonstracao(),
     h("section", { class: "cartao" },
       h("h2", {}, "Certificado digital"),
       aviso(tipoAviso, c.tem ? c.titular + "\n" + c.tipo + " " + c.documento + "\nVálido até " + c.valido_ate + "." + (c.texto ? "\n" + c.texto : "") : c.texto + " Sem ele o governo não aceita a nota."),
       c.tem ? null : h("p", { class: "fraco" }, "É o arquivo .pfx ou .p12 do e-CNPJ (para MEI serve o e-CPF do titular). Ele e a senha ficam guardados só neste aparelho, protegidos pelo cofre do Android."),
       h("div", { class: "botoes" },
-        botao(c.tem ? "Trocar certificado" : "Cadastrar certificado", cadastrarCertificado, c.tem ? "" : "principal"),
+        est.demonstracao && !c.tem ? botao("Usar certificado de demonstração", async () => {
+          try { await comEspera("Criando o certificado de demonstração", () => api("certificado_demonstracao")); await atualizaEstado(); recado("Certificado de demonstração criado"); desenha(); }
+          catch (e) { mostraErro(e); }
+        }, "principal") : null,
+        botao(c.tem ? "Trocar certificado" : "Cadastrar certificado", cadastrarCertificado, c.tem || est.demonstracao ? "" : "principal"),
         c.tem ? botao("Testar a conexão com o governo", async () => {
           try { const r = await comEspera("Testando a conexão com o governo", () => api("testar_conexao")); teste.replaceChildren(aviso("certo", r.texto)); }
           catch (e) { teste.replaceChildren(aviso("erro", "O teste não passou. " + e.message)); }

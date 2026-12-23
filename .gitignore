@@ -11,3 +11,5 @@ docs/oficial/novos/
 *.db
 # Nota real de terceiros usada nos testes: baixada na hora, nunca guardada aqui
 tests/amostras/
+# Site montado por ferramentas/publicar_web.py (vai para o ramo gh-pages)
+web/saida/

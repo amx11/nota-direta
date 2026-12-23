@@ -111,9 +111,11 @@ def _dinheiro(valor) -> Decimal | None:
 
 
 class Ponte:
-    def __init__(self, emissor: Emissor | None = None):
+    def __init__(self, emissor: Emissor | None = None, demonstracao: bool = False):
         self.emissor = emissor or Emissor(B.Banco())
         self.banco = self.emissor.banco
+        # Demonstração (versão do navegador): o governo é simulado e a tela avisa em todo lugar.
+        self.demonstracao = demonstracao
 
     # --- estado geral ---------------------------------------------------------------
     def _certificado(self) -> dict:
@@ -148,6 +150,7 @@ class Ponte:
         return {
             "versao": marca.VERSAO,
             "nome_programa": marca.NOME,
+            "demonstracao": self.demonstracao,
             "configurado": not falta,
             "falta": falta,
             "ambiente": ambiente,
@@ -261,9 +264,36 @@ class Ponte:
         em = self.banco.emitente()
         if em is None or not em.municipio:
             raise ErroDeUso("Salve os dados da empresa antes de testar.")
-        ambiente = self.banco.ambiente()
-        cli = sefin.Cliente(self.emissor.certificado(), ambiente, enderecos=self.banco.ler(f"enderecos_{ambiente}"))
-        return {"texto": cli.testar(em.municipio)}
+        texto = self.emissor.cliente(self.banco.ambiente()).testar(em.municipio)
+        return {"texto": ("Demonstração: governo simulado. " if self.demonstracao else "") + texto}
+
+    def certificado_demonstracao(self) -> dict:
+        """Só na demonstração: cria um certificado de mentira para experimentar o programa."""
+        if not self.demonstracao:
+            raise ErroDeUso("Disponível só na demonstração.")
+        import datetime as _dt
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.hazmat.primitives.serialization import pkcs12
+        from cryptography.x509.oid import NameOID
+
+        em = self.banco.emitente()
+        cnpj = limpa_documento(em.documento) if em and tipo_documento(em.documento) == "CNPJ" else "11222333000181"
+        chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        nome = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"CERTIFICADO DE DEMONSTRACAO:{cnpj}")])
+        agora = _dt.datetime.now(_dt.timezone.utc)
+        valor = cnpj.encode("ascii")
+        cert = (
+            x509.CertificateBuilder().subject_name(nome).issuer_name(nome).public_key(chave.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(agora - _dt.timedelta(days=1))
+            .not_valid_after(agora + _dt.timedelta(days=365))
+            .add_extension(x509.SubjectAlternativeName([x509.OtherName(x509.ObjectIdentifier("2.16.76.1.3.3"), bytes([0x04, len(valor)]) + valor)]), critical=False)
+            .sign(chave, hashes.SHA256())
+        )
+        pfx = pkcs12.serialize_key_and_certificates(b"demo", chave, cert, None, serialization.BestAvailableEncryption(b"demonstracao"))
+        return self.guardar_certificado(base64.b64encode(pfx).decode("ascii"), "demonstracao")
 
     # --- buscas -----------------------------------------------------------------------
     def buscar_municipios(self, texto: str) -> list:
@@ -483,6 +513,7 @@ class Ponte:
             "texto": r.texto, "mensagens": r.mensagens, "dicas": dicas_para(r.mensagens),
             "problemas": [{"campo": p.campo, "texto": p.texto} for p in dps.impeditivos(r.problemas)],
             "teste": bool(reg) and reg["ambiente"] != sefin.PRODUCAO,
+            "demonstracao": self.demonstracao,
             "cliente": (reg["cliente_nome"] or "Consumidor não identificado") if reg else "",
             "valor": formata_moeda(Decimal(reg["valor"])) if reg else "",
         }
@@ -643,11 +674,11 @@ _PUBLICOS = {
     "buscar_municipios", "buscar_servicos", "detalhes_servico", "buscar_cep", "buscar_cnpj",
     "clientes", "salvar_cliente", "apagar_cliente", "servicos", "salvar_servico", "apagar_servico",
     "conferir", "emitir", "salvar_rascunho", "resolver", "cancelar", "notas", "nota", "apagar_nota",
-    "arquivo_pdf", "arquivo_xml", "autoteste",
+    "arquivo_pdf", "arquivo_xml", "autoteste", "certificado_demonstracao",
 }
 
 
-def iniciar(pasta_dados: str | None = None, emissor: Emissor | None = None) -> None:
+def iniciar(pasta_dados: str | None = None, emissor: Emissor | None = None, demonstracao: bool = False) -> None:
     """Prepara a ponte. No Android, liga a proteção do certificado ao cofre do aparelho."""
     global _ponte
     with _trava:
@@ -655,7 +686,7 @@ def iniciar(pasta_dados: str | None = None, emissor: Emissor | None = None) -> N
             os.environ["NOTADIRETA_DADOS"] = pasta_dados
         if emissor is None:
             _ligar_cofre_android()
-        _ponte = Ponte(emissor)
+        _ponte = Ponte(emissor, demonstracao)
 
 
 def _ligar_cofre_android() -> None:

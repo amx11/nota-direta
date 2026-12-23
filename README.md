@@ -4,7 +4,12 @@ Aplicativo Android para emitir nota fiscal de serviço (NFS-e) de MEI e de empre
 do Simples Nacional, ligado direto à API do Sistema Nacional NFS-e (Sefin Nacional),
 sem intermediário e sem custo por nota. "Nota Direta" é nome de trabalho.
 
-O APK pronto fica em **Releases** deste repositório.
+**Abrir no navegador (demonstração):** https://amx11.github.io/nota-direta/
+
+Na demonstração o programa inteiro roda no navegador, mas o envio ao governo é
+simulado e nada fica guardado ao fechar a página: de uma página da web não há
+como apresentar o certificado digital ao servidor do governo. Para emitir de
+verdade, use o aplicativo Android, em **Releases** deste repositório.
 
 | Nova nota | Nota emitida | Notas |
 |---|---|---|
@@ -48,6 +53,7 @@ As telas "Nota emitida" e "Notas" foram capturadas com o governo simulado dos te
 | `notadireta/ponte.py` | porta única que a tela do aplicativo chama |
 | `android/` | projeto Android: tela em WebView (`assets/tela`) e Python embarcado (Chaquopy) |
 | `notadireta/gui/` | versão para computador (PySide6): `pythonw -m notadireta` |
+| `web/`, `ferramentas/publicar_web.py` | versão do navegador (Pyodide) e o script que monta o site do ramo `gh-pages` |
 | `ferramentas/servidor_tela.py` | abre a tela do aplicativo no navegador do computador, com governo simulado |
 | `ferramentas/atualizar_oficial.py` | avisa quando o governo publica documento técnico novo |
 

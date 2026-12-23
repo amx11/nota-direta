@@ -93,10 +93,15 @@ def sugestao_fiscal(codigo_servico: str) -> dict:
 
 
 class Emissor:
-    def __init__(self, banco: B.Banco, cert: Certificado | None = None, cliente: sefin.Cliente | None = None):
+    def __init__(self, banco: B.Banco, cert: Certificado | None = None, cliente: sefin.Cliente | None = None,
+                 transporte: sefin.Transporte | None = None):
         self.banco = banco
         self._cert = cert
         self._cliente = cliente
+        # Quem leva as mensagens ao governo. Vazio = conexão normal. A demonstração
+        # no navegador informa um governo simulado, porque de lá não há como
+        # apresentar o certificado ao servidor.
+        self._transporte = transporte
 
     # --- dependências -------------------------------------------------------------
     def certificado(self) -> Certificado:
@@ -111,7 +116,9 @@ class Emissor:
     def cliente(self, ambiente: str | None = None) -> sefin.Cliente:
         ambiente = ambiente or self.banco.ambiente()
         if self._cliente is None or self._cliente.ambiente != ambiente:
-            self._cliente = sefin.Cliente(self.certificado(), ambiente, enderecos=self.banco.ler(f"enderecos_{ambiente}"))
+            self._cliente = sefin.Cliente(
+                self.certificado(), ambiente, enderecos=self.banco.ler(f"enderecos_{ambiente}"), transporte=self._transporte,
+            )
         return self._cliente
 
     def leiaute(self) -> dps.Leiaute:
