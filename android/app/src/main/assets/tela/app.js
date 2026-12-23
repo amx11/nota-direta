@@ -2,6 +2,13 @@
    aqui só se desenha a tela e se conversa com a ponte. */
 "use strict";
 
+// Itens vazios (null, undefined, false) numa lista de filhos são ignorados. Sem isto o
+// navegador escreve a palavra "null" na tela (defeito visto no quadro Resumo, versão 0.1.0).
+const trocaFilhosOriginal = Element.prototype.replaceChildren;
+Element.prototype.replaceChildren = function (...filhos) {
+  return trocaFilhosOriginal.apply(this, filhos.flat().filter((f) => f !== null && f !== undefined && f !== false));
+};
+
 // --- conversa com o núcleo ---------------------------------------------------------
 const pendentes = new Map();
 let sequencia = 0;
