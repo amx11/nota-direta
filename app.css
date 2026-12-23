@@ -135,3 +135,40 @@ button.elo { border: 0; background: none; color: var(--destaque-escuro); min-hei
 @keyframes pontos { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 #recado { position: fixed; left: 16px; right: 16px; bottom: calc(var(--abas) + var(--base) + 16px); background: var(--tinta); color: #fff; padding: 12px 16px; border-radius: 8px; z-index: 30; text-align: center; }
 @media (prefers-reduced-motion: reduce) { #ocupado span::after { animation: none; content: "..."; } }
+
+/* Tela larga (computador, tablet deitado): menu na lateral e conteúdo em coluna, em vez das abas embaixo. */
+@media (min-width: 900px) {
+  :root { --lateral: 232px; --margem: 32px; }
+  #abas {
+    inset: 0 auto 0 0; width: var(--lateral); height: auto; flex-direction: column; justify-content: flex-start;
+    background: var(--escuro); border-top: 0; padding: 76px 0 0;
+  }
+  #abas::before { content: "Nota Direta"; position: absolute; top: 22px; left: 24px; color: #fff; font-size: 20px; font-weight: 600; }
+  #abas button {
+    flex: none; text-align: left; padding: 0 24px; min-height: 46px; font-size: 15px; color: #C9D8D4;
+    border-top: 0; border-left: 3px solid transparent;
+  }
+  #abas button:hover { background: #1E4A44; color: #fff; }
+  #abas button[aria-selected="true"] { background: #1E4A44; color: #fff; border-left-color: #5FD0C2; }
+  #topo { left: var(--lateral); background: var(--fundo); color: var(--tinta); justify-content: flex-end; }
+  #topo-titulo { display: none; }
+  #pagina { inset: var(--topo) 0 0 var(--lateral); padding: 0 var(--margem) var(--margem); }
+  #pagina > *, #folha .corpo > * { max-width: 720px; margin-left: 0; margin-right: 0; }
+  #pagina.com-barra { padding-bottom: 116px; }
+  #barra { inset: auto 0 0 var(--lateral); padding: 14px var(--margem); }
+  #barra .interno { max-width: 720px; margin: 0; }
+  #folha { inset: 0 0 0 var(--lateral); }
+  #folha .cabeca { background: var(--fundo); color: var(--tinta); border-bottom: 1px solid var(--borda); padding-left: 24px; }
+  #folha .cabeca button { color: var(--destaque-escuro); }
+  #ocupado { left: var(--lateral); }
+  #recado { left: calc(var(--lateral) + var(--margem)); right: auto; bottom: 24px; min-width: 280px; }
+  h1 { font-size: 26px; }
+}
+
+/* Tela bem larga: o resumo da nota fica fixo à direita do formulário, sempre à vista. */
+@media (min-width: 1240px) {
+  #resumo {
+    position: fixed; top: calc(var(--topo) + 64px); left: calc(var(--lateral) + var(--margem) + 744px);
+    width: 320px; max-height: calc(100vh - var(--topo) - 190px); overflow-y: auto; margin: 0;
+  }
+}
