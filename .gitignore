@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# Documentos do governo: ficam na pasta para consulta, mas não no histórico
+docs/oficial/*.pdf
+docs/oficial/nt-*.txt
+docs/oficial/novos/
+# Nunca guardar certificado, banco ou nota de usuário no repositório
+*.pfx
+*.p12
+*.db
+# Nota real de terceiros usada nos testes: baixada na hora, nunca guardada aqui
+tests/amostras/

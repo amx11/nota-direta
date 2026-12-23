@@ -1,0 +1,10 @@
+/local.properties
+/.gradle/
+/build/
+/app/build/
+/app/src/main/python/notadireta/
+*.keystore
+SENHA-DA-CHAVE.txt
+*.apk
+*.aab
+*.idsig

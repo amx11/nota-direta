@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// Versão única: a mesma do núcleo (notadireta/marca.py).
+def versaoNucleo = (file("../../notadireta/marca.py").text =~ /VERSAO = "([0-9.]+)"/)[0][1]
+def partes = versaoNucleo.tokenize('.').collect { it as int }
+
+android {
+    namespace "com.notadireta.app"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.notadireta.app"
+        minSdk 24
+        targetSdk 35
+        versionCode partes[0] * 10000 + partes[1] * 100 + partes[2]
+        versionName versaoNucleo
+        ndk {
+            // Celulares de 64 bits (todos os atuais, inclusive os de página de 16 KB) e o emulador.
+            // Aparelho só de 32 bits fica de fora: a criptografia para Python 3.13 não existe para ele.
+            abiFilters "arm64-v8a", "x86_64"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version "3.13"
+        // Python do computador, da mesma versão, usado só para preparar os pacotes.
+        buildPython System.getenv("NOTADIRETA_PYTHON") ?: "python3.13"
+        pip {
+            // Lista fechada, sem dependências automáticas: nada de biblioteca nativa
+            // que não carregue em aparelho com página de memória de 16 KB
+            // (ficam de fora lxml e Pillow; ver notadireta/xmlu.py e python/PIL).
+            options "--no-deps"
+            install "cryptography==42.0.8"
+            install "cffi==1.17.1"
+            install "chaquopy-libffi==3.3"   // exigida pela cffi; conferida: alinhada a 16 KB
+            install "pycparser"
+            install "reportlab==4.2.5"
+            install "chardet"
+            install "certifi"
+            install "xmlschema==3.4.3"
+            install "elementpath==4.6.0"
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}
+
+// O núcleo em Python é o mesmo do programa de computador: copiado da pasta
+// notadireta a cada compilação (sem a tela de computador, que usa Qt).
+def copiaNucleo = tasks.register("copiaNucleo", Sync) {
+    from("../../notadireta") {
+        exclude "gui/**", "__main__.py", "**/__pycache__/**", "dados/icone.*"
+    }
+    into "src/main/python/notadireta"
+}
+tasks.configureEach { tarefa ->
+    if (tarefa.name.startsWith("merge") && tarefa.name.endsWith("PythonSources")) {
+        tarefa.dependsOn(copiaNucleo)
+    }
+}
+preBuild.dependsOn(copiaNucleo)

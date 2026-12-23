@@ -1,0 +1,26 @@
+"""Nome, versão e pasta de dados do programa. Só aqui o nome aparece escrito."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+NOME = "Nota Direta"
+VERSAO = "0.1.0"
+# Vai no campo verAplic da DPS (máximo de 20 caracteres no esquema).
+VER_APLIC = f"NotaDireta_{VERSAO}"[:20]
+PASTA = "NotaDireta"
+
+
+def pasta_dados() -> Path:
+    """Pasta onde ficam o banco, o certificado protegido e as notas emitidas.
+
+    NOTADIRETA_DADOS troca o local (usado pelos testes para não tocar nos dados reais).
+    """
+    base = os.environ.get("NOTADIRETA_DADOS")
+    if base:
+        p = Path(base)
+    else:
+        raiz = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        p = Path(raiz) / PASTA
+    p.mkdir(parents=True, exist_ok=True)
+    return p
