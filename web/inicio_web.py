@@ -109,3 +109,19 @@ def iniciar() -> None:
     consultas._json = _json_pelo_navegador
     banco = B.Banco()
     ponte.iniciar(emissor=emissao.Emissor(banco, transporte=GovernoDeDemonstracao(banco)), demonstracao=True)
+    _exemplo(banco)
+
+
+def _exemplo(banco: B.Banco) -> None:
+    """A demonstração já abre pronta para emitir: empresa, certificado e serviços de exemplo,
+    com nomes que dizem que são de exemplo. Quem quiser troca tudo em Empresa."""
+    from notadireta import dps
+
+    banco.gravar_emitente(dps.Emitente(documento="11.222.333/0001-81", nome="Empresa de Exemplo (demonstração)", regime=dps.MEI, municipio="3550308"))
+    ponte.chamar("certificado_demonstracao")
+    for apelido, codigo, descricao, valor in (
+        ("Corte de cabelo", "060101", "Corte de cabelo", "60.00"),
+        ("Manutenção de computador", "140101", "Manutenção e limpeza de computador", "180.00"),
+        ("Aula particular", "080201", "Aula particular", "100.00"),
+    ):
+        ponte.chamar("salvar_servico", json.dumps({"servico": {"apelido": apelido, "codigo": codigo, "descricao": descricao, "valor": valor}}))
