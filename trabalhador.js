@@ -7,7 +7,7 @@ const pronto = (async () => {
   const py = await loadPyodide({ indexURL: PYODIDE });
   postMessage({ tipo: "andamento", texto: "Carregando as bibliotecas" });
   await py.loadPackage(["cryptography", "micropip"]);
-  const zip = await (await fetch("nucleo.zip")).arrayBuffer();
+  const zip = await (await fetch("nucleo.zip?v=424069e7f0")).arrayBuffer();
   py.unpackArchive(zip, "zip", { extractDir: "/nucleo" });
   await py.runPythonAsync(`
 import sys

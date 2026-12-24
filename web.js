@@ -1,7 +1,7 @@
 // Versão do navegador: a tela é a mesma do aplicativo; o núcleo roda num Web Worker.
 "use strict";
 (function () {
-  const trabalhador = new Worker("trabalhador.js", { type: "module" });
+  const trabalhador = new Worker("trabalhador.js?v=424069e7f0", { type: "module" });
   const pendentes = new Map();
   let sequencia = 0;
   let avisaPronto;
