@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="escuro">#0B1022</color>
+    <color name="escuro">#EEF3F8</color>
     <color name="painel">#FFFFFF</color>
-    <color name="fundo">#0B1022</color>
+    <color name="fundo">#EEF3F8</color>
 
     <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/fundo</item>
         <item name="android:statusBarColor">@color/escuro</item>
         <item name="android:navigationBarColor">@color/escuro</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar" >false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" >true</item>
         <item name="android:colorAccent">#1F3FA6</item>
     </style>
 </resources>
