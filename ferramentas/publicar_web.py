@@ -31,7 +31,7 @@ def montar(saida: Path) -> None:
         if antigo.name == ".git":
             continue  # a pasta pode ser a cópia de trabalho do ramo gh-pages
         shutil.rmtree(antigo) if antigo.is_dir() else antigo.unlink()
-    for nome in ("app.css", "app.js"):
+    for nome in ("app.css", "app.js", "Archivo.ttf", "Archivo-OFL.txt"):
         shutil.copy2(TELA / nome, saida / nome)
     for nome in ("web.js", "trabalhador.js"):
         shutil.copy2(WEB / nome, saida / nome)

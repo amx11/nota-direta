@@ -1,7 +1,7 @@
 # Nota Direta
 
-Aplicativo Android para emitir nota fiscal de serviço (NFS-e) de MEI e de empresas
-do Simples Nacional, ligado direto à API do Sistema Nacional NFS-e (Sefin Nacional),
+Aplicativo Android para emitir nota fiscal de serviço (NFS-e) de MEI, de empresas
+do Simples Nacional e de empresas do Lucro Presumido, ligado direto à API do Sistema Nacional NFS-e (Sefin Nacional),
 sem intermediário e sem custo por nota. "Nota Direta" é nome de trabalho.
 
 **Abrir no navegador (demonstração):** https://amx11.github.io/nota-direta/
@@ -11,15 +11,15 @@ simulado e nada fica guardado ao fechar a página: de uma página da web não h�
 como apresentar o certificado digital ao servidor do governo. Para emitir de
 verdade, use o aplicativo Android, em **Releases** deste repositório.
 
-| Nova nota | Nota emitida | Notas |
-|---|---|---|
-| ![Nova nota](docs/telas/1-nova-nota.png) | ![Nota emitida](docs/telas/2-nota-emitida.png) | ![Notas](docs/telas/3-notas.png) |
+| Nova nota | Resumo (Lucro Presumido) | Resultado | Minha empresa |
+|---|---|---|---|
+| ![Nova nota](docs/telas/1-nota.png) | ![Resumo](docs/telas/2-resumo.png) | ![Resultado](docs/telas/3-resultado.png) | ![Empresa](docs/telas/4-empresa.png) |
 
-| Minha empresa | Recusa explicada | Verificação do aplicativo |
-|---|---|---|
-| ![Empresa](docs/telas/5-empresa.png) | ![Recusa](docs/telas/6-recusa-explicada.png) | ![Verificação](docs/telas/4-verificacao.png) |
+No computador ou no tablet deitado, o menu vai para a lateral:
 
-As telas "Nota emitida" e "Notas" foram capturadas com o governo simulado dos testes.
+![Tela larga](docs/telas/5-computador.png)
+
+As telas foram capturadas na demonstração do navegador, em que o envio ao governo é simulado.
 
 ## O que faz
 
@@ -27,6 +27,9 @@ As telas "Nota emitida" e "Notas" foram capturadas com o governo simulado dos te
   (NBS, tipo de operação, IBS/CBS) sai das tabelas oficiais.
 - Calcula a alíquota efetiva do Simples (LC 123/2006, Anexos III, IV e V) e
   acompanha o limite anual do MEI.
+- No Lucro Presumido, leva na nota o PIS e a COFINS de apuração própria, as
+  retenções (ISS, IRRF, CSLL, INSS, PIS/COFINS) e o percentual aproximado de
+  tributos; a estimativa não inclui o adicional de 10% do IRPJ.
 - Gera o PDF da nota no modelo oficial (NT 008 v1.03.01) e envia ao cliente pelo
   compartilhamento do Android (WhatsApp, e-mail).
 - Cancela nota e trata envio sem resposta sem emitir em dobro.
@@ -37,7 +40,7 @@ As telas "Nota emitida" e "Notas" foram capturadas com o governo simulado dos te
 - Celular Android 7 ou mais novo, de 64 bits.
 - Certificado digital ICP-Brasil A1 (arquivo .pfx): e-CNPJ da empresa; para MEI
   serve o e-CPF do titular. A API do governo não aceita outro meio.
-- CNPJ de MEI ou optante do Simples Nacional.
+- CNPJ de MEI, de optante do Simples Nacional ou de empresa do Lucro Presumido.
 
 ## Como está organizado
 
@@ -49,6 +52,7 @@ As telas "Nota emitida" e "Notas" foram capturadas com o governo simulado dos te
 | `notadireta/sefin.py` | chamadas à API do governo |
 | `notadireta/emissao.py` | fluxo: numerar, assinar, enviar, tratar recusa e falta de resposta |
 | `notadireta/simples.py` | alíquota efetiva do Simples |
+| `notadireta/presumido.py` | percentuais do Lucro Presumido para a estimativa de tributos |
 | `notadireta/danfse.py` | PDF da nota |
 | `notadireta/ponte.py` | porta única que a tela do aplicativo chama |
 | `android/` | projeto Android: tela em WebView (`assets/tela`) e Python embarcado (Chaquopy) |

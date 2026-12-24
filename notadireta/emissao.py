@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from . import assinatura, banco as B, dps, eventos, marca, nfse, sefin, simples, tabelas
+from . import assinatura, banco as B, dps, eventos, marca, nfse, presumido, sefin, simples, tabelas
 from .certificado import Certificado, CertificadoErro, abrir_guardado, conferir_para_emitente
 from .documentos import tipo_documento
 
@@ -31,7 +31,7 @@ class Resultado:
 # O que fazer diante das rejeições mais comuns (códigos do Anexo I, aba de regras
 # de negócio). O texto do governo diz o que está errado; este diz onde corrigir.
 DICAS = {
-    "E0160": "Em Minha empresa, troque o regime para o que consta hoje no cadastro do Simples Nacional (MEI ou Simples).",
+    "E0160": "Em Minha empresa, troque o regime para o que consta hoje no cadastro do Simples Nacional (MEI, Simples ou Lucro Presumido).",
     "E0041": "Em Minha empresa, a cidade tem de ser a do endereço que consta no cadastro do CNPJ.",
     "E0084": "Em Minha empresa, a cidade tem de ser a do endereço que consta no cadastro do CNPJ.",
     "E0037": "A cidade da empresa não está no sistema nacional da NFS-e. Confira a cidade em Minha empresa.",
@@ -60,6 +60,9 @@ DICAS = {
     "E0207": "O CPF do cliente não existe no cadastro da Receita. Confira os números.",
     "E0312": "A prefeitura da cidade do serviço não aceita este código de serviço. Procure outro código que descreva o que foi feito.",
     "E0621": "Com ISS retido é preciso informar a alíquota do ISS em Mais opções.",
+    "E0617": "A cidade está ativa no sistema nacional e já tem a alíquota cadastrada. Em Mais opções, desmarque \"Informar a alíquota do ISS na nota\" e emita de novo.",
+    "E0619": "A cidade não está ativa no sistema nacional. Em Mais opções, marque \"Informar a alíquota do ISS na nota\" e emita de novo.",
+    "E0713": "Em Minha empresa, confira o regime e as alíquotas de ISS, PIS e COFINS.",
 }
 
 
@@ -172,6 +175,17 @@ class Emissor:
                         tr.perc_tributos_sn = calc.efetiva
                     if tr.retencao_iss != "1" and tr.aliquota_iss is None and calc.iss_efetivo is not None:
                         tr.aliquota_iss = calc.iss_efetivo
+        elif nota.emitente.regime == dps.NORMAL:
+            # Fora do Simples: alíquotas da empresa e percentual aproximado de tributos.
+            em = nota.emitente
+            tr.perc_tributos_sn = None
+            if tr.aliq_pis is None and tr.aliq_cofins is None:
+                tr.aliq_pis, tr.aliq_cofins = em.aliq_pis, em.aliq_cofins
+            if tr.perc_trib_fed is None:
+                tr.perc_trib_fed = presumido.federal(tr.aliq_pis, tr.aliq_cofins)
+            if tr.perc_trib_mun is None:
+                iss = tr.aliquota_iss if tr.aliquota_iss is not None else em.aliq_iss
+                tr.perc_trib_mun = iss if (iss is not None and tr.trib_issqn == "1") else (Decimal("0") if tr.trib_issqn != "1" else None)
         else:
             tr.perc_tributos_sn = None
 

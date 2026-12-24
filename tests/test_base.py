@@ -397,10 +397,11 @@ def test_antes_de_outubro_de_2026_nao_leva_ibscbs():
     assert D.conferir_esquema(raiz) == []
 
 
-def test_regime_normal_e_recusado_com_clareza():
+def test_regime_normal_sem_aliquotas_diz_o_que_falta():
     n = nota_mei()
     n.emitente.regime = D.NORMAL
-    assert any("fora do Simples" in str(p) for p in D.validar(n))
+    faltas = [str(p) for p in D.impeditivos(D.validar(n))]
+    assert any("tributos federais" in f for f in faltas) and any("tributos municipais" in f for f in faltas)
 
 
 def test_texto_do_usuario_nao_quebra_o_xml():

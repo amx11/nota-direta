@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 NOME = "Nota Direta"
-VERSAO = "0.1.1"
+VERSAO = "0.2.0"
 # Vai no campo verAplic da DPS (máximo de 20 caracteres no esquema).
 VER_APLIC = f"NotaDireta_{VERSAO}"[:20]
 PASTA = "NotaDireta"

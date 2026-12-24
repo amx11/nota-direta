@@ -85,6 +85,7 @@ function h(tag, props, ...filhos) {
 const $ = (sel) => document.querySelector(sel);
 const campo = (rotulo, entrada) => h("label", { class: "campo" }, h("span", {}, rotulo), entrada);
 const aviso = (tipo, texto) => (texto ? h("div", { class: "aviso " + tipo, role: tipo === "erro" ? "alert" : "status" }, texto) : null);
+const passo = (n, texto) => h("h2", { class: "passo" }, h("span", { class: "num" }, String(n)), texto);
 const botao = (texto, aoClicar, classe = "") => h("button", { type: "button", class: "botao " + classe, onclick: aoClicar }, texto);
 const elo = (texto, aoClicar) => h("button", { type: "button", class: "elo", onclick: aoClicar }, texto);
 
@@ -252,6 +253,7 @@ async function telaNota() {
   if (S.resultado) return telaResultado();
   const f = S.form, est = S.estado;
   const simples = est.empresa && est.empresa.regime === "SIMPLES";
+  const fora = est.empresa && est.empresa.regime === "NORMAL";
   const [nomeCli, detCli] = textoCliente();
   if (f.servico.codigo && (!S.servicoDet || S.servicoDet.codigo !== f.servico.codigo)) {
     try { S.servicoDet = await api("detalhes_servico", { codigo: f.servico.codigo }); } catch (e) { S.servicoDet = null; }
@@ -264,28 +266,26 @@ async function telaNota() {
 
   const partes = [
     h("h1", {}, S.id ? "Corrigir nota" : "Nova nota"),
-    h("p", { class: "fraco" }, "Três passos: para quem, o que foi feito e quanto."),
     avisoDemonstracao(),
     est.configurado ? null : h("div", {}, aviso("atencao", "Antes de emitir, cadastre " + est.falta.join(" e ") + "."), botao("Configurar agora", () => ir("empresa"))),
     est.configurado ? null : h("div", { style: "height:16px" }),
 
-    h("section", { class: "cartao" },
-      h("h2", {}, "1. Para quem"),
+    h("section", { class: "folha" },
+     h("div", { class: "bloco" },
+      passo(1, "Para quem"),
       h("button", { type: "button", class: "escolha" + (nomeCli.startsWith("Escolher") ? " vazio" : ""), onclick: folhaCliente }, nomeCli, detCli ? h("small", {}, detCli) : null),
-      h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: f.sem_cliente, onchange: (e) => { f.sem_cliente = e.target.checked; desenha(); } }), "Consumidor sem CPF na nota")),
-
-    h("section", { class: "cartao" },
-      h("h2", {}, "2. O que foi feito"),
+      h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: f.sem_cliente, onchange: (e) => { f.sem_cliente = e.target.checked; desenha(); } }), "Não identificar o cliente")),
+     h("div", { class: "bloco" },
+      passo(2, "O que foi feito"),
       h("button", { type: "button", class: "escolha" + (det ? "" : " vazio"), onclick: folhaServico },
         det ? (f.servico.apelido || "Serviço " + det.formatado) : "Escolher o serviço", det ? h("small", {}, (f.servico.apelido ? det.formatado + "  " : "") + det.descricao) : null),
       campo("Descrição na nota", h("textarea", { placeholder: "Descreva o serviço como quer que apareça na nota", oninput: (e) => { f.servico.descricao = e.target.value; mudou(); } }, f.servico.descricao)),
       h("div", { class: "linha" },
         campo("Data do serviço", h("input", { type: "date", value: f.data, max: est.hoje, onchange: (e) => { f.data = e.target.value; mudou(); } }))),
       onde),
-
-    h("section", { class: "cartao" },
-      h("h2", {}, "3. Quanto"),
-      campo("Valor do serviço (R$)", entradaDinheiro(f.valor, (v) => { f.valor = v; mudou(); }, true))),
+     h("div", { class: "bloco" },
+      passo(3, "Quanto"),
+      campo("Valor do serviço (R$)", entradaDinheiro(f.valor, (v) => { f.valor = v; mudou(); }, true)))),
 
     elo(S.mais ? "Esconder as opções extras" : "Mais opções (desconto, retenção, observações)", () => { S.mais = !S.mais; desenha(); }),
     S.mais ? h("section", { class: "cartao" },
@@ -293,12 +293,14 @@ async function telaNota() {
       campo("Desconto (R$)", entradaDinheiro(f.desconto, (v) => { f.desconto = v; mudou(); })),
       campoCidade("Cidade onde o serviço foi prestado (em branco: a da empresa)", f.servico.municipio_prestacao, f.servico.cidade_prestacao,
         (cod, nome) => { f.servico.municipio_prestacao = cod; f.servico.cidade_prestacao = nome; mudou(); }),
-      simples ? h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: f.iss_retido, onchange: (e) => { f.iss_retido = e.target.checked; desenha(); } }), "O cliente retém o ISS") : null,
+      simples || fora ? h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: f.iss_retido, onchange: (e) => { f.iss_retido = e.target.checked; desenha(); } }), "O cliente retém o ISS") : null,
       simples && f.iss_retido ? campo("Alíquota do ISS retido (%). Em branco, o aplicativo calcula", entrada(f.aliquota_iss, (v) => { f.aliquota_iss = v; mudou(); }, { inputmode: "decimal", placeholder: "0,00" })) : null,
-      simples ? h("div", { class: "linha" },
+      simples || fora ? h("div", { class: "linha" },
         campo("IRRF retido", entradaDinheiro(f.ret_irrf, (v) => { f.ret_irrf = v; mudou(); })),
         campo("CSLL retida", entradaDinheiro(f.ret_csll, (v) => { f.ret_csll = v; mudou(); })),
         campo("INSS retido", entradaDinheiro(f.ret_cp, (v) => { f.ret_cp = v; mudou(); }))) : null,
+      fora ? h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: !!f.pis_cofins_retidos, onchange: (e) => { f.pis_cofins_retidos = e.target.checked; mudou(); } }), "O cliente reteve PIS e COFINS") : null,
+      fora ? h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: !!f.informar_aliquota, onchange: (e) => { f.informar_aliquota = e.target.checked; mudou(); } }), "Informar a alíquota do ISS na nota (só para cidade que não está ativa no sistema nacional)") : null,
       det && det.nbs.length ? campo("Código NBS", h("select", { onchange: (e) => { f.servico.nbs = e.target.value; mudou(); } },
         det.nbs.map((n) => h("option", { value: n.codigo, selected: n.codigo === (f.servico.nbs || det.sugestao.nbs) }, n.nome)))) : null,
       campo("Observações na nota", h("textarea", { oninput: (e) => { f.servico.informacoes = e.target.value; mudou(); } }, f.servico.informacoes))) : null,
@@ -325,6 +327,7 @@ function desenhaResumo() {
   alvo.replaceChildren(
     h("h2", {}, "Resumo"),
     ...r.tributos.map((t) => h("p", { class: "fraco" }, t)),
+    r.detalhe && r.detalhe.length ? h("dl", { class: "dados" }, r.detalhe.map((d) => h("div", {}, h("dt", {}, d.nome + "  " + d.perc), h("dd", {}, d.valor)))) : null,
     r.liquido ? h("dl", { class: "dados" }, h("div", {}, h("dt", {}, "Você recebe"), h("dd", {}, h("strong", {}, r.liquido)))) : null,
     aviso("atencao", r.alerta),
     r.motivo_endereco ? aviso("neutro", "Esta nota precisa do cliente identificado, com endereço: " + r.motivo_endereco + ".") : null,
@@ -362,6 +365,7 @@ function telaResultado() {
   if (emitida) {
     return [
       h("h1", {}, r.demonstracao ? "Nota de demonstração" : "Nota emitida" + (r.teste ? " (teste)" : "")),
+      h("div", { class: "carimbo " + (r.demonstracao || r.teste ? "demo" : "emitida") }, r.demonstracao ? "Demonstração" : r.teste ? "Teste" : "Emitida"),
       r.demonstracao ? aviso("atencao", "Simulação: esta nota NÃO foi enviada ao governo e não tem valor fiscal. No aplicativo Android ela é enviada de verdade.")
         : aviso(r.teste ? "atencao" : "certo", r.texto + (r.teste ? " Emitida no ambiente de teste: não tem valor fiscal." : " O governo já registrou a nota.")),
       h("section", { class: "cartao" },
@@ -381,6 +385,7 @@ function telaResultado() {
   if (r.situacao === "incerta") {
     return [
       h("h1", {}, "Sem resposta do governo"),
+      h("div", { class: "carimbo espera" }, "Aguardando"),
       aviso("atencao", r.texto),
       h("section", { class: "cartao" },
         h("p", {}, "A nota ficou guardada com o número reservado. Nada será enviado em dobro."),
@@ -391,6 +396,7 @@ function telaResultado() {
   }
   return [
     h("h1", {}, "A nota não foi emitida"),
+    h("div", { class: "carimbo recusada" }, "Recusada"),
     aviso("erro", r.texto),
     h("section", { class: "cartao" },
       r.mensagens.length ? h("p", {}, h("strong", {}, "Motivo informado")) : null,
@@ -659,7 +665,9 @@ async function telaEmpresa() {
     municipio: est.empresa ? est.empresa.municipio : "", cidade: est.empresa ? est.empresa.cidade : "",
     inscricao_municipal: est.empresa ? est.empresa.inscricao_municipal : "", fone: est.empresa ? est.empresa.fone : "", email: est.empresa ? est.empresa.email : "",
     serie: est.empresa ? est.empresa.serie : "1", numero_inicial: String(est.numero_inicial), ambiente: est.ambiente, rbt12: est.rbt12, folha12: est.folha12,
-    assinatura: est.assinatura, leiaute_r4: est.leiaute_r4, ...(S.empresaPendente || {}),
+    assinatura: est.assinatura, leiaute_r4: est.leiaute_r4,
+    aliq_iss: est.empresa ? est.empresa.aliq_iss : "", aliq_pis: est.empresa ? est.empresa.aliq_pis : "0,65", aliq_cofins: est.empresa ? est.empresa.aliq_cofins : "3,00",
+    ...(S.empresaPendente || {}),
   };
   S.empresaPendente = null;
   const erro = h("div", {}), situacao = h("p", { class: "fraco" }), teste = h("div", {}), simplesTxt = h("div", {});
@@ -669,6 +677,13 @@ async function telaEmpresa() {
     campo("Receita bruta dos últimos 12 meses (R$)", entradaDinheiro(d.rbt12, (v) => { d.rbt12 = v; simula(); })),
     campo("Folha de salários dos últimos 12 meses (R$)", entradaDinheiro(d.folha12, (v) => { d.folha12 = v; simula(); })),
     simplesTxt);
+  const blocoPresumido = h("section", { class: "cartao", hidden: d.regime !== "NORMAL" },
+    h("h2", {}, "Alíquotas do lucro presumido"),
+    h("p", { class: "fraco" }, "Entram na estimativa de tributos que vai em cada nota. O ISS é o da sua cidade para o seu serviço, de 2% a 5%. PIS e COFINS já vêm com o padrão do lucro presumido; no lucro real, use 1,65 e 7,60."),
+    h("div", { class: "linha" },
+      campo("ISS (%)", entrada(d.aliq_iss, (v) => { d.aliq_iss = v; }, { inputmode: "decimal", placeholder: "0,00" })),
+      campo("PIS (%)", entrada(d.aliq_pis, (v) => { d.aliq_pis = v; }, { inputmode: "decimal", placeholder: "0,65" })),
+      campo("COFINS (%)", entrada(d.aliq_cofins, (v) => { d.aliq_cofins = v; }, { inputmode: "decimal", placeholder: "3,00" }))));
   let relogio = 0;
   const simula = () => { clearTimeout(relogio); relogio = setTimeout(async () => {
     const r = await api("simular_simples", { rbt12: d.rbt12, folha12: d.folha12 }).catch(() => ({ linhas: [] }));
@@ -681,7 +696,7 @@ async function telaEmpresa() {
     if (!e) { situacao.textContent = "Não foi possível buscar agora. Preencha à mão."; return; }
     S.empresaPendente = { ...d, nome: e.nome, email: d.email || e.email, fone: d.fone || e.fone,
       municipio: e.endereco ? e.endereco.municipio : d.municipio, cidade: e.endereco ? e.endereco.cidade : d.cidade,
-      regime: e.mei ? "MEI" : (e.simples ? "SIMPLES" : d.regime) };
+      regime: e.mei ? "MEI" : (e.simples ? "SIMPLES" : (e.mei === false && e.simples === false ? "NORMAL" : d.regime)) };
     await desenha();
     recado(e.mei ? "O cadastro indica MEI" : e.simples ? "O cadastro indica Simples Nacional" : "Dados preenchidos");
   };
@@ -723,15 +738,17 @@ async function telaEmpresa() {
       campo("CNPJ", entrada(d.documento, (v) => { d.documento = v; }, { inputmode: "text", placeholder: "00.000.000/0000-00" })),
       botao("Buscar dados do CNPJ", buscaCnpj), situacao,
       campo("Nome ou razão social", entrada(d.nome, (v) => { d.nome = v; })),
-      campo("Regime", h("select", { onchange: (e) => { d.regime = e.target.value; blocoSimples.hidden = d.regime !== "SIMPLES"; if (d.regime === "SIMPLES") simula(); } },
+      campo("Regime", h("select", { onchange: (e) => { d.regime = e.target.value; blocoSimples.hidden = d.regime !== "SIMPLES"; blocoPresumido.hidden = d.regime !== "NORMAL"; if (d.regime === "SIMPLES") simula(); } },
         h("option", { value: "MEI", selected: d.regime === "MEI" }, "MEI (Microempreendedor Individual)"),
-        h("option", { value: "SIMPLES", selected: d.regime === "SIMPLES" }, "Simples Nacional (ME ou EPP)"))),
+        h("option", { value: "SIMPLES", selected: d.regime === "SIMPLES" }, "Simples Nacional (ME ou EPP)"),
+        h("option", { value: "NORMAL", selected: d.regime === "NORMAL" }, "Lucro Presumido (fora do Simples)"))),
       campoCidade("Cidade do cadastro do CNPJ", d.municipio, d.cidade, (cod, nome) => { d.municipio = cod; d.cidade = nome; }),
       campo("Inscrição municipal (se tiver)", entrada(d.inscricao_municipal, (v) => { d.inscricao_municipal = v; })),
       h("div", { class: "linha" },
         campo("Telefone (opcional)", entrada(d.fone, (v) => { d.fone = v; }, { type: "tel", inputmode: "tel" })),
         campo("E-mail (opcional)", entrada(d.email, (v) => { d.email = v; }, { type: "email", inputmode: "email" })))),
     blocoSimples,
+    blocoPresumido,
     h("section", { class: "cartao" },
       h("h2", {}, "Ambiente e numeração"),
       campo("Onde as notas são emitidas", h("select", { onchange: (e) => { d.ambiente = e.target.value; } },

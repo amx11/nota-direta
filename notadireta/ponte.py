@@ -20,7 +20,7 @@ import threading
 import traceback
 from decimal import Decimal
 
-from . import banco as B, certificado, consultas, dps, eventos, marca, sefin, simples, tabelas
+from . import banco as B, certificado, consultas, dps, eventos, marca, presumido, sefin, simples, tabelas
 from .documentos import (
     decimal_br,
     formata_cep,
@@ -35,6 +35,11 @@ from .documentos import (
 from .emissao import Emissor, Resultado, dicas_para, sugestao_fiscal
 
 LIMITE_MEI_PADRAO = Decimal("81000.00")  # LC 123/2006, art. 18-A, § 1º
+
+
+def _numero(valor: Decimal | None) -> str:
+    """Número para campo de digitação: duas casas e vírgula; vazio quando não há."""
+    return "" if valor is None else f"{valor:.2f}".replace(".", ",")
 
 
 class ErroDeUso(Exception):
@@ -160,6 +165,8 @@ class Ponte:
                 "documento": formata_documento(em.documento), "nome": em.nome, "regime": em.regime,
                 "municipio": em.municipio, "cidade": tabelas.nome_municipio(em.municipio),
                 "inscricao_municipal": em.inscricao_municipal, "fone": em.fone, "email": em.email, "serie": em.serie,
+                "aliq_iss": _numero(em.aliq_iss), "aliq_pis": _numero(presumido.PIS if em.aliq_pis is None else em.aliq_pis),
+                "aliq_cofins": _numero(presumido.COFINS if em.aliq_cofins is None else em.aliq_cofins),
             },
             "rbt12": "" if rbt is None else formata_moeda(Decimal(rbt)).replace("R$ ", ""),
             "folha12": "" if folha is None else formata_moeda(Decimal(folha)).replace("R$ ", ""),
@@ -188,8 +195,17 @@ class Ponte:
             falhas.append("Informe um CNPJ válido.")
         if not em.nome:
             falhas.append("Informe o nome da empresa.")
-        if em.regime not in (dps.MEI, dps.SIMPLES):
-            falhas.append("Escolha MEI ou Simples Nacional.")
+        if em.regime not in (dps.MEI, dps.SIMPLES, dps.NORMAL):
+            falhas.append("Escolha o regime: MEI, Simples Nacional ou Lucro Presumido.")
+        if em.regime == dps.NORMAL:
+            em.aliq_iss = decimal_br(dados.get("aliq_iss"))
+            pis, cofins = decimal_br(dados.get("aliq_pis")), decimal_br(dados.get("aliq_cofins"))
+            em.aliq_pis = presumido.PIS if pis is None else pis
+            em.aliq_cofins = presumido.COFINS if cofins is None else cofins
+            if em.aliq_iss is None or not (Decimal("0") < em.aliq_iss <= Decimal("5")):
+                falhas.append("Informe a alíquota do ISS da sua cidade para o seu serviço (de 2% a 5%).")
+            if not (Decimal("0") <= em.aliq_pis < Decimal("100")) or not (Decimal("0") <= em.aliq_cofins < Decimal("100")):
+                falhas.append("As alíquotas de PIS e COFINS devem ficar entre 0 e 99,99.")
         if not tabelas.municipio(em.municipio):
             falhas.append("Escolha a cidade na lista.")
         if not (em.serie.isdigit() and 1 <= int(em.serie) <= 49999):
@@ -416,6 +432,14 @@ class Ponte:
             t.ret_csll = _dinheiro(f.get("ret_csll"))
             t.ret_cp = _dinheiro(f.get("ret_cp"))
             t.perc_tributos_sn = decimal_br(f.get("perc_sn"))
+        elif em.regime == dps.NORMAL:
+            t.retencao_iss = "2" if f.get("iss_retido") else "1"
+            # Só vai na nota quando a cidade não está ativa no sistema nacional (E0617, E0619).
+            t.aliquota_iss = em.aliq_iss if f.get("informar_aliquota") else None
+            t.ret_irrf = _dinheiro(f.get("ret_irrf"))
+            t.ret_csll = _dinheiro(f.get("ret_csll"))
+            t.ret_cp = _dinheiro(f.get("ret_cp"))
+            t.pis_cofins_retidos = bool(f.get("pis_cofins_retidos"))
         nota.valor = decimal_br(f.get("valor")) or Decimal("0")
         try:
             nota.competencia = dt.date.fromisoformat(str(f.get("data") or ""))
@@ -460,6 +484,8 @@ class Ponte:
         desconto = n.trib.desconto_incondicionado or Decimal("0")
         retido = sum((v or Decimal("0")) for v in (n.trib.ret_irrf, n.trib.ret_csll, n.trib.ret_cp))
         iss_retido = Decimal("0")
+        pc_retido = Decimal("0")
+        detalhe = []
         linhas = []
         alerta = ""
         if em.regime == dps.MEI:
@@ -490,14 +516,31 @@ class Ponte:
             if n.trib.retencao_iss == "2" and pronta.trib.aliquota_iss is not None:
                 iss_retido = ((valor - desconto) * pronta.trib.aliquota_iss / 100).quantize(Decimal("0.01"))
                 linhas.append(f"ISS retido pelo cliente ({formata_percentual(pronta.trib.aliquota_iss)}): {formata_moeda(iss_retido)}.")
-        mostra_liquido = bool(desconto or retido or iss_retido)
+        elif em.regime == dps.NORMAL:
+            tr = pronta.trib
+            base = max(valor - desconto, Decimal("0"))
+            iss = (em.aliq_iss or Decimal("0")) if tr.trib_issqn == "1" else Decimal("0")
+            pis, cofins = tr.aliq_pis or Decimal("0"), tr.aliq_cofins or Decimal("0")
+            partes = (("ISS", iss), ("PIS", pis), ("COFINS", cofins), ("IRPJ", presumido.IRPJ), ("CSLL", presumido.CSLL))
+            total = sum((a for _, a in partes), Decimal("0"))
+            detalhe = [{"nome": nome, "perc": formata_percentual(a), "valor": formata_moeda(base * a / 100)} for nome, a in partes]
+            linhas.append(f"Lucro presumido: cerca de {formata_moeda(base * total / 100)} de tributos ({formata_percentual(total)} do valor).")
+            linhas.append("Estimativa básica, sem o adicional de 10% do IRPJ. O IBS e a CBS são calculados pelo governo.")
+            if tr.retencao_iss == "2":
+                iss_retido = (base * iss / 100).quantize(Decimal("0.01"))
+                linhas.append(f"ISS retido pelo cliente ({formata_percentual(iss)}): {formata_moeda(iss_retido)}.")
+            if tr.pis_cofins_retidos:
+                pc_retido = (base * (pis + cofins) / 100).quantize(Decimal("0.01"))
+                linhas.append(f"PIS e COFINS retidos pelo cliente ({formata_percentual(pis + cofins)}): {formata_moeda(pc_retido)}.")
+        mostra_liquido = bool(desconto or retido or iss_retido or pc_retido)
         estado = self.estado()
         comecou = bool(n.servico.codigo or valor or n.servico.descricao or n.tomador.documento)
         return {
             "valor": formata_moeda(valor),
             "tributos": linhas,
             "alerta": alerta,
-            "liquido": formata_moeda(valor - desconto - retido - iss_retido) if mostra_liquido else "",
+            "detalhe": detalhe,
+            "liquido": formata_moeda(valor - desconto - retido - iss_retido - pc_retido) if mostra_liquido else "",
             "problemas": [{"campo": p.campo, "texto": p.texto} for p in impeditivos] if comecou else [],
             "avisos": [p.texto for p in problemas if p.aviso],
             "motivo_endereco": dps.exige_tomador_com_endereco(pronta),

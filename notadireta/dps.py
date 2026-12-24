@@ -5,7 +5,8 @@ Fonte das regras: ANEXO I (SEFIN/ADN - DPS/NFS-e) v1.02, abas "LEIAUTE" e "RN",
 e os esquemas XSD v1.02 de 08/12/2026 (em notadireta/dados/xsd). Os códigos
 E0000 citados são os das rejeições que cada conferência evita.
 
-Atende emitente prestador (tpEmit = 1) MEI ou ME/EPP do Simples Nacional.
+Atende emitente prestador (tpEmit = 1): MEI, ME/EPP do Simples Nacional e
+empresa fora do Simples (lucro presumido ou real, opSimpNac = 1).
 """
 from __future__ import annotations
 
@@ -69,6 +70,10 @@ class Emitente:
     reg_ap_trib_sn: str = "1"    # ME/EPP: 1 = tributos federais e ISS pelo Simples
     reg_ap_ibscbs_sn: str = "1"  # ME/EPP no leiaute novo: 1 = IBS e CBS pelo Simples
     endereco: Endereco = field(default_factory=Endereco)  # só para o documento impresso
+    # Fora do Simples (lucro presumido ou real): alíquotas da empresa, em %
+    aliq_iss: Decimal | None = None
+    aliq_pis: Decimal | None = None
+    aliq_cofins: Decimal | None = None
 
 
 @dataclass
@@ -128,6 +133,12 @@ class Tributacao:
     desconto_incondicionado: Decimal | None = None
     desconto_condicionado: Decimal | None = None
     perc_tributos_sn: Decimal | None = None  # % aproximado dos tributos do Simples (ME/EPP)
+    # Fora do Simples (lucro presumido ou real)
+    aliq_pis: Decimal | None = None          # % do PIS de apuração própria; com a da COFINS, abre o grupo piscofins
+    aliq_cofins: Decimal | None = None
+    pis_cofins_retidos: bool = False         # o cliente reteve PIS e COFINS
+    perc_trib_fed: Decimal | None = None     # % aproximado dos tributos federais (Lei 12.741/2012)
+    perc_trib_mun: Decimal | None = None     # % aproximado dos tributos municipais
     # Reforma tributária (IBS e CBS)
     ind_final: str = "0"         # 1 = uso ou consumo pessoal (art. 57 da LC 214)
     ind_op: str = ""             # código indicador da operação (cIndOp)
@@ -247,13 +258,7 @@ def validar(nota: Nota, leiaute: Leiaute | None = None) -> list[Problema]:
     if not tipo_emit:
         p.append(Problema("Minha empresa: CNPJ", "O CNPJ do emitente está em branco ou inválido.", "E0080"))
     if em.regime not in REGIMES:
-        p.append(Problema("Minha empresa: regime", "Escolha MEI ou Simples Nacional."))
-    elif em.regime == NORMAL:
-        p.append(Problema(
-            "Minha empresa: regime",
-            "Esta versão emite para MEI e para empresas do Simples Nacional. "
-            "Empresa fora do Simples (lucro presumido ou real) ainda não é atendida.",
-        ))
+        p.append(Problema("Minha empresa: regime", "Escolha o regime da empresa: MEI, Simples Nacional ou Lucro Presumido."))
     if em.regime == MEI and tipo_emit == "CPF":
         p.append(Problema("Minha empresa: CNPJ", "MEI emite com o CNPJ, não com o CPF."))
     if not tabelas.municipio(em.municipio):
@@ -366,6 +371,28 @@ def validar(nota: Nota, leiaute: Leiaute | None = None) -> list[Problema]:
                 "Minha empresa: apuração",
                 "Empresa do Simples que recolhe o ISS fora do Simples (acima do sublimite) ainda não é atendida.",
             ))
+    elif em.regime == NORMAL:
+        # Fora do Simples: o total de tributos vai em percentuais (pTotTrib). Nem o
+        # indicador "não informar" nem o percentual do Simples são aceitos (E0713).
+        if tr.perc_tributos_sn is not None:
+            p.append(Problema("Tributos aproximados", "Fora do Simples, o percentual do Simples não é informado.", "E0713"))
+        for nome, v in (("federais", tr.perc_trib_fed), ("municipais", tr.perc_trib_mun)):
+            if v is None:
+                p.append(Problema("Tributos aproximados", f"Informe o percentual aproximado dos tributos {nome}: preencha as alíquotas em Minha empresa.", "E0713"))
+            elif not (Decimal("0") <= v <= Decimal("100")):
+                p.append(Problema("Tributos aproximados", f"O percentual dos tributos {nome} deve ficar entre 0 e 100."))
+        if tr.aliquota_iss is not None:
+            if tr.trib_issqn != "1":
+                p.append(Problema("Alíquota do ISS", "Serviço imune ou sem incidência não leva alíquota.", "E0602"))
+            elif not (Decimal("0") < tr.aliquota_iss <= Decimal("5")):
+                p.append(Problema("Alíquota do ISS", "A alíquota do ISS vai até 5%.", "E0595"))
+        if (tr.aliq_pis is None) != (tr.aliq_cofins is None):
+            p.append(Problema("PIS e COFINS", "Informe as duas alíquotas, do PIS e da COFINS, ou nenhuma."))
+        for nome, v, regra in (("do PIS", tr.aliq_pis, "E0686"), ("da COFINS", tr.aliq_cofins, "E0692")):
+            if v is not None and not (Decimal("0") <= v < Decimal("100")):
+                p.append(Problema("PIS e COFINS", f"A alíquota {nome} deve ficar entre 0 e 99,99.", regra))
+        if tr.pis_cofins_retidos and (tr.aliq_pis is None or tr.aliq_cofins is None):
+            p.append(Problema("PIS e COFINS", "Para marcar PIS e COFINS retidos, preencha as alíquotas em Minha empresa."))
 
     # Reforma tributária: IBS e CBS
     ibscbs = nota.competencia is not None and nota.competencia >= INICIO_IBSCBS
@@ -444,6 +471,14 @@ def _texto(valor: str, limite: int) -> str:
 
 def _linha(valor: str, limite: int) -> str:
     return _texto(" ".join((valor or "").split()), limite)
+
+
+def tipo_retencao_pis_cofins(tr: Tributacao) -> str:
+    """Código do campo tpRetPisCofins (tabela do esquema 1.02), a partir do que foi retido."""
+    csll = bool(tr.ret_csll)
+    if tr.pis_cofins_retidos:
+        return "3" if csll else "4"   # 3 = PIS/COFINS/CSLL retidos; 4 = PIS/COFINS retidos, CSLL não
+    return "8" if csll else "0"       # 8 = só a CSLL retida; 0 = nada retido
 
 
 def _percentual(valor: Decimal) -> str:
@@ -575,8 +610,21 @@ def montar(nota: Nota, leiaute: Leiaute | None = None):
     _el(mun, "tpRetISSQN", tr.retencao_iss)
     if tr.aliquota_iss is not None and em.regime != MEI:
         _el(mun, "pAliq", f"{tr.aliquota_iss:.2f}")
-    if em.regime != MEI and any(v for v in (tr.ret_cp, tr.ret_irrf, tr.ret_csll)):
+    piscofins = em.regime == NORMAL and tr.aliq_pis is not None and tr.aliq_cofins is not None
+    if em.regime != MEI and (piscofins or any(v for v in (tr.ret_cp, tr.ret_irrf, tr.ret_csll))):
         fed = _el(trib, "tribFed")
+        if piscofins:
+            # Apuração própria: base = valor do serviço menos o desconto incondicionado;
+            # o valor de cada contribuição tem de bater com base x alíquota (E0694, E0696).
+            base = nota.valor - (tr.desconto_incondicionado or Decimal("0"))
+            pc = _el(fed, "piscofins")
+            _el(pc, "CST", "01")
+            _el(pc, "vBCPisCofins", valor_xml(base))
+            _el(pc, "pAliqPis", f"{tr.aliq_pis:.2f}")
+            _el(pc, "pAliqCofins", f"{tr.aliq_cofins:.2f}")
+            _el(pc, "vPis", valor_xml(base * tr.aliq_pis / 100))
+            _el(pc, "vCofins", valor_xml(base * tr.aliq_cofins / 100))
+            _el(pc, "tpRetPisCofins", tipo_retencao_pis_cofins(tr))
         if tr.ret_cp:
             _el(fed, "vRetCP", valor_xml(tr.ret_cp))
         if tr.ret_irrf:
@@ -586,6 +634,11 @@ def montar(nota: Nota, leiaute: Leiaute | None = None):
     tot = _el(trib, "totTrib")
     if em.regime == SIMPLES:
         _el(tot, "pTotTribSN", _percentual(tr.perc_tributos_sn or Decimal("0")))
+    elif em.regime == NORMAL:
+        pt = _el(tot, "pTotTrib")
+        _el(pt, "pTotTribFed", f"{tr.perc_trib_fed or Decimal('0'):.2f}")
+        _el(pt, "pTotTribEst", "0.00")
+        _el(pt, "pTotTribMun", f"{tr.perc_trib_mun or Decimal('0'):.2f}")
     else:
         _el(tot, "indTotTrib", "0")
 
