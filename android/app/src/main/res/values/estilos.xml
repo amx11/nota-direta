@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="escuro">#12312D</color>
+    <color name="escuro">#16233F</color>
     <color name="painel">#FFFFFF</color>
-    <color name="fundo">#F4F6F5</color>
+    <color name="fundo">#E8EDF3</color>
 
     <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/fundo</item>
@@ -10,6 +10,6 @@
         <item name="android:navigationBarColor">@color/painel</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" >true</item>
-        <item name="android:colorAccent">#0F766E</item>
+        <item name="android:colorAccent">#1F3FA6</item>
     </style>
 </resources>

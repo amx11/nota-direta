@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
         faixaTopo = new View(this);
-        faixaTopo.setBackgroundColor(Color.parseColor("#12312D"));
+        faixaTopo.setBackgroundColor(Color.parseColor("#16233F"));
         faixaBase = new View(this);
         faixaBase.setBackgroundColor(Color.WHITE);
         tela = new WebView(this);
@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
         ajustes.setAllowFileAccess(false);
         ajustes.setTextZoom(100);
         tela.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        tela.setBackgroundColor(Color.parseColor("#F4F6F5"));
+        tela.setBackgroundColor(Color.parseColor("#E8EDF3"));
         tela.addJavascriptInterface(new Nativo(), "Nativo");
         tela.setWebViewClient(new WebViewClient() {
             @Override
