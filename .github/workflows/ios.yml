@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compilar:
-    runs-on: macos-15
+    # Mac com processador Intel: em 24/12/2026 a fila dos Macs com processador Apple não entregava máquina.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
