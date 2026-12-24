@@ -19,7 +19,7 @@
   document.addEventListener("DOMContentLoaded", () => document.body.append(cortina));
 
   // No aplicativo de iPhone, o andamento e os erros da abertura vão para um arquivo do aplicativo.
-  const diario = (texto) => { if (IOS) fetch("/__nativo/diario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto: String(texto).slice(0, 600) }) }).catch(() => {}); };
+  const diario = (texto) => { if (IOS) fetch("/__nativo/diario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto: String(texto).slice(0, 2500) }) }).catch(() => {}); };
   if (IOS) {
     diario("página aberta: " + navigator.userAgent);
     window.addEventListener("error", (e) => diario("erro na página: " + (e.message || e.type) + " " + (e.filename || "") + ":" + (e.lineno || "")));
@@ -89,6 +89,41 @@
   function pede(mensagem) {
     return pronto.then(() => new Promise((resolve) => { const id = String(++sequencia); pendentes.set(id, resolve); trabalhador.postMessage({ id, ...mensagem }); }));
   }
+
+  // Verificação do aplicativo de iPhone por ele mesmo (pedida pela conferência automática): prova que o
+  // núcleo responde, que a conexão sai pelo aparelho e que o cofre do aparelho guarda e devolve.
+  async function autoteste() {
+    const passos = [];
+    let certo = true;
+    const tenta = async (nome, f) => {
+      try { const r = await f(); passos.push(nome + ": ok" + (r ? " (" + r + ")" : "")); }
+      catch (e) { certo = false; passos.push(nome + ": FALHOU " + (e && e.message || e)); }
+    };
+    const chamar = (m, a) => window.PonteWeb.chamar(m, a).then((r) => { if (r.ok) return r.dado; throw new Error(r.erro + " " + (r.detalhe || "")); });
+    const nativo = (caminho, dado) => fetch("/__nativo/" + caminho, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dado) }).then((r) => r.json());
+    await tenta("núcleo", async () => { const e = await chamar("estado"); return "versão " + e.versao + ", demonstração=" + e.demonstracao + ", navegador=" + e.navegador; });
+    await tenta("verificação do programa", async () => {
+      const r = await chamar("autoteste");
+      const ruins = r.itens.filter((i) => i.ok === false).map((i) => i.item + ": " + i.detalhe);
+      if (ruins.length) throw new Error(ruins.join("; "));
+      return r.itens.length + " itens";
+    });
+    await tenta("cofre do aparelho", async () => {
+      const segredo = btoa("certificado de teste " + Date.now());
+      const guardado = await nativo("cofre/proteger", { dados: segredo });
+      if (!guardado.dados || guardado.dados === segredo) throw new Error("não protegeu");
+      const devolvido = await nativo("cofre/revelar", { dados: guardado.dados });
+      if (devolvido.dados !== segredo) throw new Error("não devolveu o mesmo conteúdo");
+    });
+    await tenta("consulta de CNPJ pela conexão do aparelho", async () => {
+      const r = await chamar("buscar_cnpj", { cnpj: "33000167000101" });
+      if (!r || !r.nome) throw new Error("sem resposta");
+      return r.regime + ", " + r.regime_motivo;
+    });
+    await tenta("tela", async () => { const h1 = document.querySelector("#pagina h1"); if (!h1) throw new Error("sem título"); return h1.textContent; });
+    diario("AUTOTESTE: " + (certo ? "tudo certo" : "FALHOU") + " | " + passos.join(" | "));
+  }
+  if (IOS && /[?&]autoteste=1/.test(location.search)) pronto.then(() => setTimeout(autoteste, 1500), (e) => diario("AUTOTESTE: FALHOU | o programa não abriu: " + (e && e.message || e)));
 
   window.PonteWeb = {
     pronto,

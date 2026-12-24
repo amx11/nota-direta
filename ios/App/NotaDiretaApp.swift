@@ -26,7 +26,9 @@ struct NotaDiretaApp: App {
 
 struct Tela: UIViewRepresentable {
     static let esquema = "notadireta"
-    static let inicio = URL(string: "notadireta://app/index.html")!
+    /// Com `-autoteste` na linha de comando (conferência automática no simulador), o programa
+    /// roda uma verificação de si mesmo depois de abrir e anota o resultado no diário.
+    static let inicio = URL(string: "notadireta://app/index.html" + (CommandLine.arguments.contains("-autoteste") ? "?autoteste=1" : ""))!
 
     func makeCoordinator() -> Guia { Guia() }
 

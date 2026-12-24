@@ -31,22 +31,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.notadireta.app
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-  NotaDiretaUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources: [UITests]
-    dependencies:
-      - target: NotaDireta
-    settings:
-      base:
-        GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.notadireta.app.uitests
-        SWIFT_VERSION: "5.0"
 schemes:
   NotaDireta:
     build:
       targets:
         NotaDireta: all
-        NotaDiretaUITests: [test]
-    test:
-      targets: [NotaDiretaUITests]
