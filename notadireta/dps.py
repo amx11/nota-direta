@@ -17,7 +17,7 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
-from . import marca, tabelas, xmlu
+from . import marca, reforma, tabelas, xmlu
 from .documentos import (
     limpa_documento,
     so_digitos,
@@ -388,12 +388,14 @@ def validar(nota: Nota, leiaute: Leiaute | None = None) -> list[Problema]:
                 p.append(Problema("Alíquota do ISS", "Serviço imune ou sem incidência não leva alíquota.", "E0602"))
             elif not (Decimal("0") < tr.aliquota_iss <= Decimal("5")):
                 p.append(Problema("Alíquota do ISS", "A alíquota do ISS vai até 5%.", "E0595"))
+        if tr.pis_cofins_retidos and not reforma.tem_pis_cofins(nota.competencia):
+            p.append(Problema("PIS e COFINS", "O PIS e a COFINS deixaram de existir em 01/01/2027: desmarque a retenção de PIS e COFINS."))
         if (tr.aliq_pis is None) != (tr.aliq_cofins is None):
             p.append(Problema("PIS e COFINS", "Informe as duas alíquotas, do PIS e da COFINS, ou nenhuma."))
         for nome, v, regra in (("do PIS", tr.aliq_pis, "E0686"), ("da COFINS", tr.aliq_cofins, "E0692")):
             if v is not None and not (Decimal("0") <= v < Decimal("100")):
                 p.append(Problema("PIS e COFINS", f"A alíquota {nome} deve ficar entre 0 e 99,99.", regra))
-        if tr.pis_cofins_retidos and (tr.aliq_pis is None or tr.aliq_cofins is None):
+        if tr.pis_cofins_retidos and reforma.tem_pis_cofins(nota.competencia) and (tr.aliq_pis is None or tr.aliq_cofins is None):
             p.append(Problema("PIS e COFINS", "Para marcar PIS e COFINS retidos, preencha as alíquotas em Minha empresa."))
 
     # Reforma tributária: IBS e CBS
@@ -612,7 +614,11 @@ def montar(nota: Nota, leiaute: Leiaute | None = None):
     _el(mun, "tpRetISSQN", tr.retencao_iss)
     if tr.aliquota_iss is not None and em.regime != MEI:
         _el(mun, "pAliq", f"{tr.aliquota_iss:.2f}")
-    piscofins = em.regime in FORA_DO_SIMPLES and tr.aliq_pis is not None and tr.aliq_cofins is not None
+    # PIS e COFINS só existem até a competência de dezembro de 2026 (ver notadireta/reforma.py).
+    piscofins = (
+        em.regime in FORA_DO_SIMPLES and tr.aliq_pis is not None and tr.aliq_cofins is not None
+        and reforma.tem_pis_cofins(competencia)
+    )
     if em.regime != MEI and (piscofins or any(v for v in (tr.ret_cp, tr.ret_irrf, tr.ret_csll))):
         fed = _el(trib, "tribFed")
         if piscofins:

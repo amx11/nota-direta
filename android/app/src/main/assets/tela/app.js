@@ -278,6 +278,11 @@ function avisoDemonstracao() {
 
 // --- Nova nota -----------------------------------------------------------------------------
 let relogioConferir = 0;
+// PIS e COFINS existem para serviços com data até 31/12/2026 (a data-limite vem do núcleo).
+function temPisCofins(data) {
+  const fim = S.estado && S.estado.fim_pis_cofins;
+  return !fim || !data || data < fim;
+}
 function mudou() {
   clearTimeout(relogioConferir);
   relogioConferir = setTimeout(conferir, 220);
@@ -338,7 +343,7 @@ async function telaNota() {
         det ? (f.servico.apelido || "Serviço " + det.formatado) : "Escolher o serviço", det ? h("small", {}, (f.servico.apelido ? det.formatado + "  " : "") + det.descricao) : null),
       campo("Descrição na nota", h("textarea", { placeholder: "Descreva o serviço como quer que apareça na nota", oninput: (e) => { f.servico.descricao = e.target.value; mudou(); } }, f.servico.descricao)),
       h("div", { class: "linha" },
-        campo("Data do serviço", h("input", { type: "date", value: f.data, max: est.hoje, onchange: (e) => { f.data = e.target.value; mudou(); } }))),
+        campo("Data do serviço", h("input", { type: "date", value: f.data, max: est.hoje, onchange: (e) => { f.data = e.target.value; const pc = $("#pc-retidos"); if (pc) pc.hidden = !temPisCofins(f.data); mudou(); } }))),
       onde),
      h("div", { class: "bloco" },
       passo(3, "Quanto"),
@@ -356,7 +361,7 @@ async function telaNota() {
         campo("IRRF retido", entradaDinheiro(f.ret_irrf, (v) => { f.ret_irrf = v; mudou(); })),
         campo("CSLL retida", entradaDinheiro(f.ret_csll, (v) => { f.ret_csll = v; mudou(); })),
         campo("INSS retido", entradaDinheiro(f.ret_cp, (v) => { f.ret_cp = v; mudou(); }))) : null,
-      fora ? h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: !!f.pis_cofins_retidos, onchange: (e) => { f.pis_cofins_retidos = e.target.checked; mudou(); } }), "O cliente reteve PIS e COFINS") : null,
+      fora ? h("label", { class: "marcar", id: "pc-retidos", hidden: !temPisCofins(f.data) }, h("input", { type: "checkbox", checked: !!f.pis_cofins_retidos, onchange: (e) => { f.pis_cofins_retidos = e.target.checked; mudou(); } }), "O cliente reteve PIS e COFINS") : null,
       fora ? h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: !!f.informar_aliquota, onchange: (e) => { f.informar_aliquota = e.target.checked; mudou(); } }), "Informar a alíquota do ISS na nota (só para cidade que não está ativa no sistema nacional)") : null,
       det && det.nbs.length ? campo("Código NBS", h("select", { onchange: (e) => { f.servico.nbs = e.target.value; mudou(); } },
         det.nbs.map((n) => h("option", { value: n.codigo, selected: n.codigo === (f.servico.nbs || det.sugestao.nbs) }, n.nome)))) : null,
@@ -386,6 +391,7 @@ function desenhaResumo() {
     ...r.tributos.map((t) => h("p", { class: "fraco" }, t)),
     r.detalhe && r.detalhe.length ? h("dl", { class: "dados" }, r.detalhe.map((d) => h("div", {}, h("dt", {}, d.nome + "  " + d.perc), h("dd", {}, d.valor)))) : null,
     r.liquido ? h("dl", { class: "dados" }, h("div", {}, h("dt", {}, "Você recebe"), h("dd", {}, h("strong", {}, r.liquido)))) : null,
+    r.total_cliente ? h("dl", { class: "dados" }, h("div", {}, h("dt", {}, "Total para o cliente, com CBS e IBS"), h("dd", {}, h("strong", {}, r.total_cliente)))) : null,
     aviso("atencao", r.alerta),
     r.motivo_endereco ? aviso("neutro", "Esta nota precisa do cliente identificado, com endereço: " + r.motivo_endereco + ".") : null,
     r.problemas.length ? aviso("atencao", "Falta para emitir:\n" + r.problemas.slice(0, 6).map((p) => "- " + p.texto).join("\n")) : null,
@@ -764,7 +770,8 @@ async function telaEmpresa() {
   const tituloAliq = h("h2", {}), textoAliq = h("p", { class: "fraco" });
   const escreveAliq = () => {
     tituloAliq.textContent = d.regime === "REAL" ? "Alíquotas do lucro real" : "Alíquotas do lucro presumido";
-    textoAliq.textContent = "Entram na estimativa de tributos que vai em cada nota. O ISS é o da sua cidade para o seu serviço, de 2% a 5%. " + (d.regime === "REAL"
+    textoAliq.textContent = "Entram na estimativa de tributos que vai em cada nota. O ISS é o da sua cidade para o seu serviço, de 2% a 5%. "
+      + "PIS e COFINS só valem para serviços com data até 31/12/2026: de 2027 em diante deixam de existir, e a CBS e o IBS passam a ser somados ao preço. " + (d.regime === "REAL"
       ? "PIS e COFINS já vêm com o padrão do regime não cumulativo (1,65 e 7,60); se a sua atividade continua no cumulativo, use 0,65 e 3,00. O IRPJ e a CSLL não entram na nota: incidem sobre o lucro do período."
       : "PIS e COFINS já vêm com o padrão do lucro presumido (0,65 e 3,00).");
   };
@@ -890,7 +897,7 @@ async function telaEmpresa() {
       blocoVinculo,
       procuracao ? null : h("div", {},
       aviso(tipoAviso, c.tem ? c.titular + "\n" + c.tipo + " " + c.documento + "\nVálido até " + c.valido_ate + "." + (c.texto ? "\n" + c.texto : "") : c.texto + " Sem ele o governo não aceita a nota."),
-      c.tem ? null : h("p", { class: "fraco" }, "É o arquivo .pfx ou .p12 do e-CNPJ (para MEI serve o e-CPF do titular). Ele e a senha ficam guardados só neste aparelho, protegidos pelo cofre do Android."),
+      c.tem ? null : h("p", { class: "fraco" }, "É o arquivo .pfx ou .p12 do e-CNPJ (para MEI serve o e-CPF do titular). Ele e a senha ficam guardados só neste aparelho, protegidos pelo cofre do próprio aparelho."),
       h("div", { class: "botoes" },
         est.demonstracao && !c.tem ? botao("Usar certificado de demonstração", async () => {
           try { await comEspera("Criando o certificado de demonstração", () => api("certificado_demonstracao")); await atualizaEstado(); recado("Certificado de demonstração criado"); desenha(); }

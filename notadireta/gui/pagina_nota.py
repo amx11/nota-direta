@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import banco as B, dps, simples, tabelas
+from .. import banco as B, dps, reforma, simples, tabelas
 from ..documentos import decimal_br, formata_documento, formata_moeda, formata_percentual
 from ..emissao import Emissor, Resultado, dicas_para, sugestao_fiscal
 from . import estilo
@@ -48,7 +48,6 @@ from .componentes import (
 )
 from .pagina_cadastros import DialogoServico, DialogoServicoSalvo, EditorCliente, descricao_indop
 
-LIMITE_MEI_PADRAO = Decimal("81000.00")  # LC 123/2006, art. 18-A, § 1º
 LARGURA_RESUMO = 300
 
 
@@ -515,7 +514,7 @@ class PaginaNota(QWidget):
         if em.regime == dps.MEI:
             ano = (nota.competencia or dt.date.today()).year
             feito = self.banco.total_do_ano(nota.ambiente, ano)
-            limite = Decimal(str(self.banco.ler("limite_mei", LIMITE_MEI_PADRAO)))
+            limite = Decimal(str(self.banco.ler("limite_mei", reforma.limite_mei(ano))))
             linhas.append("MEI não destaca imposto na nota: o que você paga é o DAS mensal, de valor fixo.")
             linhas.append(f"Notas emitidas por aqui em {ano}: {formata_moeda(feito)} de {formata_moeda(limite)} do limite anual do MEI.")
             if feito + valor > limite:

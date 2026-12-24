@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from . import assinatura, banco as B, dps, eventos, marca, nfse, presumido, real, sefin, simples, tabelas
+from . import assinatura, banco as B, dps, eventos, marca, nfse, presumido, real, reforma, sefin, simples, tabelas
 from . import remoto
 from .certificado import Certificado, CertificadoErro, abrir_guardado, conferir_para_emitente, desproteger, proteger
 from .documentos import limpa_documento, tipo_documento
@@ -215,11 +215,18 @@ class Emissor:
             # Fora do Simples: alíquotas da empresa e percentual aproximado de tributos.
             em = nota.emitente
             tr.perc_tributos_sn = None
-            if tr.aliq_pis is None and tr.aliq_cofins is None:
-                tr.aliq_pis, tr.aliq_cofins = em.aliq_pis, em.aliq_cofins
+            if not reforma.tem_pis_cofins(nota.competencia):
+                # PIS e COFINS extintos em 01/01/2027: a nota não leva nem as alíquotas da empresa.
+                tr.aliq_pis = tr.aliq_cofins = None
+                pis = cofins = Decimal("0")
+            else:
+                if tr.aliq_pis is None and tr.aliq_cofins is None:
+                    tr.aliq_pis, tr.aliq_cofins = em.aliq_pis, em.aliq_cofins
+                pis, cofins = tr.aliq_pis, tr.aliq_cofins
             if tr.perc_trib_fed is None:
                 # Presumido: PIS, COFINS, IRPJ e CSLL presumidos. Real: só PIS e COFINS (ver notadireta/real.py).
-                tr.perc_trib_fed = (real if em.regime == dps.REAL else presumido).federal(tr.aliq_pis, tr.aliq_cofins)
+                # A CBS e o IBS não entram: vêm destacados no grupo próprio, calculado pelo governo.
+                tr.perc_trib_fed = (real if em.regime == dps.REAL else presumido).federal(pis, cofins)
             if tr.perc_trib_mun is None:
                 iss = tr.aliquota_iss if tr.aliquota_iss is not None else em.aliq_iss
                 tr.perc_trib_mun = iss if (iss is not None and tr.trib_issqn == "1") else (Decimal("0") if tr.trib_issqn != "1" else None)
