@@ -49,8 +49,49 @@ def montar(saida: Path) -> None:
         for arq in sorted(PIL_SUBSTITUTO.glob("*.py")):
             z.write(arq, f"PIL/{arq.name}")
         z.write(WEB / "inicio_web.py", "inicio_web.py")
+    carimba(saida)
     tamanho = sum(a.stat().st_size for a in saida.rglob("*") if a.is_file() and ".git" not in a.parts)
     print(f"Site montado em {saida} ({tamanho // 1024} KB)")
+
+
+def carimba(saida: Path) -> None:
+    """Põe um carimbo de versão no endereço de cada arquivo, para o navegador não
+    mostrar a versão antiga guardada (o GitHub Pages manda guardar por 10 minutos).
+
+    O carimbo sai do conteúdo: muda quando qualquer arquivo muda. A página ainda
+    confere `versao.txt` ao abrir e se recarrega uma vez quando há versão mais nova.
+    """
+    import hashlib
+
+    nomes = ("app.css", "app.js", "web.js", "trabalhador.js", "nucleo.zip", "Archivo.ttf")
+    resumo = hashlib.sha256()
+    for nome in nomes:
+        resumo.update((saida / nome).read_bytes())
+    carimbo = resumo.hexdigest()[:10]
+
+    def troca(nome: str, pares: list[tuple[str, str]]) -> None:
+        texto = (saida / nome).read_text(encoding="utf-8")
+        for de, para in pares:
+            if texto.count(de) != 1:
+                raise SystemExit(f"{nome} mudou: esperava uma ocorrência de {de!r}")
+            texto = texto.replace(de, para)
+        (saida / nome).write_text(texto, encoding="utf-8", newline="\n")
+
+    confere = (
+        '<script>(function () { var minha = "%s"; '
+        'fetch("versao.txt?" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : minha; })'
+        '.then(function (nova) { nova = nova.trim(); if (nova && nova !== minha && sessionStorage.getItem("recarregou") !== nova) '
+        '{ sessionStorage.setItem("recarregou", nova); location.reload(); } }).catch(function () {}); })();</script>\n' % carimbo
+    )
+    troca("index.html", [
+        ('href="app.css"', f'href="app.css?v={carimbo}"'),
+        ('<script src="web.js"></script>', confere + f'<script src="web.js?v={carimbo}"></script>'),
+        ('<script src="app.js"></script>', f'<script src="app.js?v={carimbo}"></script>'),
+    ])
+    troca("web.js", [('"trabalhador.js"', f'"trabalhador.js?v={carimbo}"')])
+    troca("trabalhador.js", [('fetch("nucleo.zip")', f'fetch("nucleo.zip?v={carimbo}")')])
+    troca("app.css", [('url("Archivo.ttf")', f'url("Archivo.ttf?v={carimbo}")')])
+    (saida / "versao.txt").write_text(carimbo + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
