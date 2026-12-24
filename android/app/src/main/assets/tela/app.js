@@ -749,13 +749,15 @@ async function telaEmpresa() {
     ...(S.empresaPendente || {}),
   };
   S.empresaPendente = null;
-  const erro = h("div", {}), situacao = h("p", { class: "fraco" }), teste = h("div", {}), simplesTxt = h("div", {});
+  const erro = h("div", {}), situacao = h("p", { class: "fraco", id: "regime-descoberto" }, S.avisoRegime || ""), teste = h("div", {}), simplesTxt = h("div", {});
+  S.avisoRegime = "";
   const blocoSimples = h("section", { class: "cartao", hidden: d.regime !== "SIMPLES" },
     h("h2", {}, "Faturamento para o cálculo do Simples"),
     h("p", { class: "fraco" }, "Com a receita dos últimos 12 meses o aplicativo calcula a alíquota efetiva (LC 123/2006). A folha só é usada nas atividades sujeitas ao fator R."),
     campo("Receita bruta dos últimos 12 meses (R$)", entradaDinheiro(d.rbt12, (v) => { d.rbt12 = v; simula(); })),
     campo("Folha de salários dos últimos 12 meses (R$)", entradaDinheiro(d.folha12, (v) => { d.folha12 = v; simula(); })),
     simplesTxt);
+  const NOME_REGIME = { MEI: "MEI", SIMPLES: "Simples Nacional", NORMAL: "Lucro Presumido", REAL: "Lucro Real" };
   // Fora do Simples (lucro presumido ou lucro real): as alíquotas da empresa. O padrão de PIS e COFINS muda com o regime.
   const PADRAO_FORA = { NORMAL: ["0,65", "3,00"], REAL: ["1,65", "7,60"] };
   const foraDoSimples = () => d.regime === "NORMAL" || d.regime === "REAL";
@@ -793,11 +795,22 @@ async function telaEmpresa() {
     situacao.textContent = "Buscando os dados do CNPJ";
     const e = await api("buscar_cnpj", { cnpj: d.documento }).catch(() => null);
     if (!e) { situacao.textContent = "Não foi possível buscar agora. Preencha à mão."; return; }
+    // O regime vem descoberto pelo CNPJ (MEI e Simples pelo cadastro; lucro real ou presumido pela última
+    // declaração). Fica marcado e explicado na tela, e a pessoa confere antes de salvar.
+    const regime = e.regime || d.regime, padrao = PADRAO_FORA[regime], era = PADRAO_FORA[d.regime];
+    const trocaAliq = padrao && regime !== d.regime && (!era || (d.aliq_pis === era[0] && d.aliq_cofins === era[1]));
     S.empresaPendente = { ...d, nome: e.nome, email: d.email || e.email, fone: d.fone || e.fone,
       municipio: e.endereco ? e.endereco.municipio : d.municipio, cidade: e.endereco ? e.endereco.cidade : d.cidade,
-      regime: e.mei ? "MEI" : (e.simples ? "SIMPLES" : (e.mei === false && e.simples === false ? (d.regime === "REAL" ? "REAL" : "NORMAL") : d.regime)) };
+      regime, ...(trocaAliq ? { aliq_pis: padrao[0], aliq_cofins: padrao[1] } : {}) };
+    S.avisoRegime = e.regime_motivo || "";
+    S.cnpjBuscado = soLetrasENumeros(d.documento);
     await desenha();
-    recado(e.mei ? "O cadastro indica MEI" : e.simples ? "O cadastro indica Simples Nacional" : "Dados preenchidos");
+    recado(e.regime ? "Regime marcado: " + NOME_REGIME[e.regime] : "Dados preenchidos");
+  };
+  // Descoberta automática: com o CNPJ completo (digitado ou vindo do certificado), a busca roda sozinha, uma vez por CNPJ.
+  const buscaSozinha = (v) => {
+    const c = soLetrasENumeros(v);
+    if (c.length === 14 && c !== S.cnpjBuscado) { S.cnpjBuscado = c; buscaCnpj(); }
   };
   const salvar = async (confirmar = false) => {
     try {
@@ -816,6 +829,8 @@ async function telaEmpresa() {
   // Emissão sem certificado: o cliente dá procuração a uma empresa, e o serviço dela assina.
   const procuracao = est.modo === "procuracao", v = est.vinculo;
   const redesenha = async () => { await atualizaEstado(); S.empresaPendente = d; desenha(); };
+  // Certificado recém-cadastrado trouxe o CNPJ: a busca dos dados e do regime começa sozinha.
+  if (S.buscarCnpjAoAbrir) { S.buscarCnpjAoAbrir = false; setTimeout(() => buscaSozinha(d.documento), 0); }
   const trocaModo = async (modo) => { try { await api("definir_modo", { modo }); await redesenha(); } catch (e) { mostraErro(e); } };
   const abasModo = h("div", { class: "subabas", role: "tablist" },
     [["certificado", "Com meu certificado"], ["procuracao", "Sem certificado"]].map(([k, nome]) =>
@@ -879,7 +894,7 @@ async function telaEmpresa() {
       teste)),
     h("section", { class: "cartao" },
       h("h2", {}, "Dados da empresa"),
-      campo("CNPJ", entradaDocumento(d.documento, (v) => { d.documento = v; }, true)),
+      campo("CNPJ", entradaDocumento(d.documento, (v) => { d.documento = v; buscaSozinha(v); }, true)),
       botao("Buscar dados do CNPJ", buscaCnpj), situacao,
       campo("Nome ou razão social", entrada(d.nome, (v) => { d.nome = v; })),
       campo("Regime", h("select", { id: "regime", onchange: (e) => { const antes = d.regime; d.regime = e.target.value; blocoSimples.hidden = d.regime !== "SIMPLES"; blocoPresumido.hidden = !foraDoSimples(); aoTrocarRegime(antes); if (d.regime === "SIMPLES") simula(); } },
@@ -945,7 +960,7 @@ async function cadastrarCertificado() {
     try {
       const r = await comEspera("Conferindo o certificado", () => api("guardar_certificado", { arquivo_b64: arq.b64, senha }));
       fecharFolha();
-      if (!S.estado.empresa && r.sugestao_cnpj) S.empresaPendente = { documento: r.sugestao_cnpj, nome: r.sugestao_nome };
+      if (!S.estado.empresa && r.sugestao_cnpj) { S.empresaPendente = { documento: r.sugestao_cnpj, nome: r.sugestao_nome }; S.buscarCnpjAoAbrir = true; }
       await atualizaEstado(); recado("Certificado cadastrado"); desenha();
     } catch (e) { erro.replaceChildren(aviso("erro", e.message)); }
   };

@@ -34,6 +34,42 @@ class EmpresaConsultada:
     mei: bool | None = None       # None = o cadastro não informou
     simples: bool | None = None
     situacao: str = ""
+    tributacao: str = ""          # "REAL" ou "PRESUMIDO", pela última declaração à Receita; "" = sem informação
+    tributacao_ano: int | None = None
+
+
+def _tributacao(lista) -> tuple[str, int | None]:
+    """Forma de tributação do lucro na declaração mais recente que consta no cadastro público.
+
+    O cadastro traz uma linha por ano declarado (LUCRO REAL, LUCRO PRESUMIDO, LUCRO ARBITRADO,
+    IMUNE, ISENTA...). Vale a do ano mais recente; se ela não for real nem presumido, não há sugestão.
+    """
+    validas = [i for i in (lista if isinstance(lista, list) else []) if isinstance(i, dict) and isinstance(i.get("ano"), int)]
+    if not validas:
+        return "", None
+    ultima = max(validas, key=lambda i: i["ano"])
+    forma = str(ultima.get("forma_de_tributacao") or "").upper()
+    return ("REAL" if "LUCRO REAL" in forma else "PRESUMIDO" if "LUCRO PRESUMIDO" in forma else ""), ultima["ano"]
+
+
+def regime_sugerido(e: EmpresaConsultada) -> tuple[str, str]:
+    """Regime a deixar marcado em Minha empresa e de onde veio a informação.
+
+    Devolve ("MEI" | "SIMPLES" | "NORMAL" | "REAL" | "", texto). MEI e Simples vêm do cadastro atual
+    do CNPJ. Lucro real ou presumido vêm da última declaração, que é de ano anterior: a empresa pode
+    ter trocado depois, por isso é sugestão para a pessoa conferir.
+    """
+    if e.mei:
+        return "MEI", "O cadastro do CNPJ indica MEI."
+    if e.simples:
+        return "SIMPLES", "O cadastro do CNPJ indica Simples Nacional."
+    if e.tributacao == "REAL":
+        return "REAL", f"A declaração de {e.tributacao_ano} à Receita foi pelo Lucro Real. Confira se continua assim neste ano."
+    if e.tributacao == "PRESUMIDO":
+        return "NORMAL", f"A declaração de {e.tributacao_ano} à Receita foi pelo Lucro Presumido. Confira se continua assim neste ano."
+    if e.mei is False and e.simples is False:
+        return "NORMAL", "O cadastro indica empresa fora do Simples, sem dizer se é Lucro Presumido ou Lucro Real. Confira o regime."
+    return "", ""
 
 
 def _json(url: str) -> dict | None:
@@ -91,4 +127,6 @@ def empresa_do_cnpj(cnpj: str) -> EmpresaConsultada | None:
         mei=d.get("opcao_pelo_mei") if isinstance(d.get("opcao_pelo_mei"), bool) else None,
         simples=d.get("opcao_pelo_simples") if isinstance(d.get("opcao_pelo_simples"), bool) else None,
         situacao=str(d.get("descricao_situacao_cadastral") or ""),
+        tributacao=_tributacao(d.get("regime_tributario"))[0],
+        tributacao_ano=_tributacao(d.get("regime_tributario"))[1],
     )

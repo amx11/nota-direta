@@ -240,3 +240,35 @@ def test_demonstracao_e_marcada_e_o_certificado_de_mentira_so_existe_nela(ponte,
     assert chama("testar_conexao")["texto"].startswith("Demonstração: governo simulado.")
     r = chama("emitir", nota=FORM)
     assert r["ok"] and r["demonstracao"] is True
+
+
+# --- regime descoberto pelo CNPJ ---------------------------------------------------------------
+
+def _cadastro(**troca) -> dict:
+    """Resposta do cadastro público de CNPJ, no formato que a consulta lê."""
+    return {"razao_social": "EMPRESA DE TESTE LTDA", "opcao_pelo_mei": False, "opcao_pelo_simples": False,
+            "descricao_situacao_cadastral": "ATIVA", "regime_tributario": [], **troca}
+
+
+@pytest.mark.parametrize("cadastro, regime, trecho", [
+    (_cadastro(opcao_pelo_mei=True, opcao_pelo_simples=True), "MEI", "indica MEI"),
+    (_cadastro(opcao_pelo_simples=True), "SIMPLES", "Simples Nacional"),
+    # o Simples de hoje vale mais que uma declaração antiga pelo lucro presumido
+    (_cadastro(opcao_pelo_simples=True, regime_tributario=[{"ano": 2022, "forma_de_tributacao": "LUCRO PRESUMIDO"}]), "SIMPLES", "Simples Nacional"),
+    (_cadastro(regime_tributario=[{"ano": 2023, "forma_de_tributacao": "LUCRO PRESUMIDO"}, {"ano": 2024, "forma_de_tributacao": "LUCRO REAL"}]), "REAL", "2024"),
+    # vale o ano mais recente, em qualquer ordem
+    (_cadastro(regime_tributario=[{"ano": 2024, "forma_de_tributacao": "LUCRO PRESUMIDO"}, {"ano": 2022, "forma_de_tributacao": "LUCRO REAL"}]), "NORMAL", "2024"),
+    (_cadastro(), "NORMAL", "sem dizer se é Lucro Presumido ou Lucro Real"),
+    (_cadastro(regime_tributario=[{"ano": 2024, "forma_de_tributacao": "IMUNE DO IRPJ"}]), "NORMAL", "sem dizer"),
+    (_cadastro(opcao_pelo_mei=None, opcao_pelo_simples=None), "", ""),
+    (_cadastro(opcao_pelo_mei=None, opcao_pelo_simples=None, regime_tributario="estranho"), "", ""),
+])
+def test_descobre_o_regime_pelo_cadastro_do_cnpj(monkeypatch, cadastro, regime, trecho):
+    from notadireta import banco as B, consultas, emissao as E
+
+    P.iniciar(emissor=E.Emissor(B.Banco()))
+    monkeypatch.setattr(consultas, "_json", lambda url: cadastro if "/api/cnpj/v1/11222333000181" in url else None)
+    r = json.loads(P.chamar("buscar_cnpj", json.dumps({"cnpj": "11.222.333/0001-81"})))
+    assert r["ok"] and r["dado"]["regime"] == regime and trecho in r["dado"]["regime_motivo"], r
+    if regime in ("REAL", "NORMAL") and "20" in trecho:
+        assert "Confira" in r["dado"]["regime_motivo"]     # declaração é de ano anterior: sempre pede conferência

@@ -385,9 +385,11 @@ class Ponte:
         e = consultas.empresa_do_cnpj(cnpj)
         if e is None:
             return None
+        regime, motivo = consultas.regime_sugerido(e)
         return {
             "nome": e.nome, "email": e.email, "fone": e.fone, "situacao": e.situacao, "mei": e.mei, "simples": e.simples,
             "endereco": _endereco_dict(e.endereco) if e.endereco else None,
+            "regime": regime, "regime_motivo": motivo,   # regime descoberto sozinho, para a pessoa só conferir
         }
 
     # --- clientes e serviços ----------------------------------------------------------------
