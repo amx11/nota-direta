@@ -133,6 +133,36 @@ function entrada(valor, aoMudar, props = {}) {
   e.addEventListener("input", () => aoMudar(e.value));
   return e;
 }
+// CPF 000.000.000-00 e CNPJ 00.000.000/0000-00. O CNPJ alfanumérico (julho de 2026) usa letras
+// maiúsculas nas 12 primeiras posições; os dois dígitos finais continuam sendo números.
+function mascaraDocumento(valor, soCnpj = false) {
+  let c = String(valor || "").toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 14);
+  if (!soCnpj && c.length <= 11 && /^\d*$/.test(c)) {
+    let s = c.slice(0, 3);
+    if (c.length > 3) s += "." + c.slice(3, 6);
+    if (c.length > 6) s += "." + c.slice(6, 9);
+    if (c.length > 9) s += "-" + c.slice(9, 11);
+    return s;
+  }
+  c = c.slice(0, 12) + c.slice(12).replace(/[^0-9]/g, "");
+  let s = c.slice(0, 2);
+  if (c.length > 2) s += "." + c.slice(2, 5);
+  if (c.length > 5) s += "." + c.slice(5, 8);
+  if (c.length > 8) s += "/" + c.slice(8, 12);
+  if (c.length > 12) s += "-" + c.slice(12, 14);
+  return s;
+}
+// Enquanto a pessoa digita no fim, a máscara acompanha; corrigindo no meio, só ao sair do campo.
+function entradaDocumento(valor, aoMudar, soCnpj = false) {
+  const e = h("input", { type: "text", value: mascaraDocumento(valor, soCnpj), autocomplete: "off", inputmode: "text", autocapitalize: "characters",
+    maxlength: "18", placeholder: soCnpj ? "00.000.000/0000-00" : "000.000.000-00 ou 00.000.000/0000-00" });
+  e.addEventListener("input", () => { if (e.selectionStart === e.value.length) e.value = mascaraDocumento(e.value, soCnpj); aoMudar(e.value); });
+  e.addEventListener("blur", () => { const m = mascaraDocumento(e.value, soCnpj); if (m !== e.value) { e.value = m; aoMudar(m); } });
+  return e;
+}
+// Comparação sem acento nem maiúsculas (nomes) e só com letras e números (documentos).
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const soLetrasENumeros = (t) => String(t || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 function lista(itens, vazio) {
   return itens.length ? itens : [h("p", { class: "fraco" }, vazio)];
 }
@@ -218,6 +248,27 @@ async function desenha() {
 }
 
 const LINK_APK = "https://github.com/amx11/nota-direta/releases/latest";
+// Canal de atualização: o aplicativo perguntou ao site e há versão mais nova. O navegador do
+// aparelho baixa o APK; a pessoa abre o arquivo e confirma. Os dados continuam no aparelho.
+function avisoAtualizacao() {
+  const a = S.atualizacao;
+  if (!a || !a.tem || S.atualizacaoDepois) return null;
+  return h("section", { class: "cartao", id: "atualizacao" },
+    h("h2", {}, "Versão " + a.versao + " disponível"),
+    a.notas.map((n) => h("p", {}, n)),
+    h("p", { class: "fraco" }, "O navegador baixa o arquivo. Abra-o e confirme a instalação: as suas notas e os seus cadastros continuam no aparelho."),
+    botao("Baixar a versão " + a.versao, () => abrirLink(a.apk), "principal"),
+    h("div", { style: "height:8px" }),
+    elo("Agora não", () => { S.atualizacaoDepois = true; desenha(); }));
+}
+async function procurarAtualizacao() {
+  try {
+    const a = await comEspera("Procurando versão nova", () => api("atualizacao"));
+    S.atualizacao = a; S.atualizacaoDepois = false;
+    if (a.tem) { ir("nota"); } else { recado("Você já está na versão mais recente"); }
+  } catch (e) { mostraErro(e); }
+}
+
 function avisoDemonstracao() {
   if (!S.estado || !S.estado.demonstracao) return null;
   return h("div", { class: "aviso neutro" },
@@ -269,6 +320,7 @@ async function telaNota() {
   const partes = [
     h("h1", {}, S.id ? "Corrigir nota" : "Nova nota"),
     avisoDemonstracao(),
+    avisoAtualizacao(),
     est.configurado ? null : h("div", {}, aviso("atencao", "Antes de emitir, cadastre " + est.falta.join(" e ") + "."), botao("Configurar agora", () => ir("empresa"))),
     est.configurado ? null : h("div", { style: "height:16px" }),
 
@@ -432,18 +484,37 @@ async function arquivo(id, tipo, acao) {
 
 // --- folha do cliente ------------------------------------------------------------------------
 async function folhaCliente() {
-  const c = JSON.parse(JSON.stringify(S.form.cliente));
+  let c = JSON.parse(JSON.stringify(S.form.cliente));
   const salvos = await api("clientes");
   const situacao = h("p", { class: "fraco" });
   const erro = h("div", {});
-  const desenhaForm = () => {
+  // Memória de clientes: quem já foi cadastrado aparece como sugestão enquanto se digita o nome
+  // ou o documento; um toque preenche a ficha inteira.
+  const sugDocumento = h("div", { class: "sugestoes" }), sugNome = h("div", { class: "sugestoes" });
+  const sugere = (caixa, texto, porDocumento) => {
+    const t = porDocumento ? soLetrasENumeros(texto) : semAcento(texto);
+    const itens = t.length < (porDocumento ? 3 : 2) ? [] : salvos.filter((s) =>
+      (porDocumento ? soLetrasENumeros(s.documento).includes(t) : semAcento(s.nome).includes(t))
+      && !(soLetrasENumeros(s.documento) === soLetrasENumeros(c.documento) && s.nome === c.nome)).slice(0, 4);
+    (porDocumento ? sugNome : sugDocumento).replaceChildren();
+    caixa.replaceChildren(...(itens.length ? [h("p", { class: "fraco" }, "Já cadastrado. Toque para preencher:")] : []),
+      ...itens.map((s) => h("button", { type: "button", class: "escolha", onclick: () => {
+        c = JSON.parse(JSON.stringify(s));
+        desenhaForm();
+        situacao.textContent = "Dados preenchidos com o cadastro de " + (s.nome || s.documento) + ".";
+      } }, s.nome || s.documento, h("small", {}, [s.documento, s.endereco.cidade].filter(Boolean).join("  ")))));
+  };
+  const desenhaForm = (foco) => {
+    sugDocumento.replaceChildren(); sugNome.replaceChildren();
     const ehCnpj = c.documento.replace(/[^0-9A-Za-z]/g, "").length === 14;
     const e = c.endereco;
     alvo.replaceChildren(
-      campo("CPF ou CNPJ", entrada(c.documento, (v) => { const antes = ehCnpj; c.documento = v; if ((v.replace(/[^0-9A-Za-z]/g, "").length === 14) !== antes) desenhaForm(); }, { inputmode: "text", placeholder: "Só os números" })),
+      campo("CPF ou CNPJ", entradaDocumento(c.documento, (v) => { const antes = ehCnpj; c.documento = v; sugere(sugDocumento, v, true); if ((v.replace(/[^0-9A-Za-z]/g, "").length === 14) !== antes) desenhaForm("documento"); })),
+      sugDocumento,
       ehCnpj ? botao("Buscar dados do CNPJ", buscaCnpj) : null,
       situacao,
-      campo("Nome ou razão social", entrada(c.nome, (v) => { c.nome = v; })),
+      campo("Nome ou razão social", entrada(c.nome, (v) => { c.nome = v; sugere(sugNome, v, false); })),
+      sugNome,
       h("div", { class: "linha" },
         campo("E-mail (opcional)", entrada(c.email, (v) => { c.email = v; }, { type: "email", inputmode: "email" })),
         campo("Telefone (opcional)", entrada(c.fone, (v) => { c.fone = v; }, { type: "tel", inputmode: "tel" }))),
@@ -459,6 +530,8 @@ async function folhaCliente() {
       campoCidade("Cidade", e.municipio, e.cidade, (cod, nome) => { e.municipio = cod; e.cidade = nome; }),
       erro,
       botao("Usar este cliente", usar, "principal"));
+    // A ficha é redesenhada quando o documento vira CNPJ (aparece "Buscar dados do CNPJ"): o cursor volta ao campo.
+    if (foco === "documento") { const campoDoc = alvo.querySelector("input"); campoDoc.focus(); campoDoc.setSelectionRange(campoDoc.value.length, campoDoc.value.length); sugere(sugDocumento, c.documento, true); }
   };
   const buscaCep = async (v) => {
     c.endereco.cep = v; c.endereco.cep_formatado = v;
@@ -786,7 +859,7 @@ async function telaEmpresa() {
       teste)),
     h("section", { class: "cartao" },
       h("h2", {}, "Dados da empresa"),
-      campo("CNPJ", entrada(d.documento, (v) => { d.documento = v; }, { inputmode: "text", placeholder: "00.000.000/0000-00" })),
+      campo("CNPJ", entradaDocumento(d.documento, (v) => { d.documento = v; }, true)),
       botao("Buscar dados do CNPJ", buscaCnpj), situacao,
       campo("Nome ou razão social", entrada(d.nome, (v) => { d.nome = v; })),
       campo("Regime", h("select", { onchange: (e) => { d.regime = e.target.value; blocoSimples.hidden = d.regime !== "SIMPLES"; blocoPresumido.hidden = d.regime !== "NORMAL"; if (d.regime === "SIMPLES") simula(); } },
@@ -826,6 +899,7 @@ async function telaEmpresa() {
     erro,
     botao("Salvar", () => salvar(false), "principal"),
     h("p", { class: "fraco", style: "margin-top:16px;text-align:center" }, est.nome_programa + " " + est.versao),
+    est.demonstracao ? null : h("div", { style: "text-align:center" }, elo("Procurar versão nova", procurarAtualizacao)),
   ];
 }
 
@@ -870,5 +944,7 @@ for (const b of document.querySelectorAll("#abas button")) b.addEventListener("c
     await atualizaEstado();
     S.form = formVazio();
     ir(S.estado.empresa ? "nota" : "empresa");
+    // Sem esperar por isso para abrir: a consulta ao site roda por trás e, se houver versão nova, o aviso aparece.
+    api("atualizacao").then((a) => { if (a && a.tem) { S.atualizacao = a; if (!$("#folha") || $("#folha").hidden !== false) desenha(); } }).catch(() => {});
   } catch (e) { $("#pagina").replaceChildren(aviso("erro", "O aplicativo não conseguiu abrir os dados. " + e.message)); }
 })();

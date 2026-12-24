@@ -3,7 +3,7 @@
    translúcidos e barras foscas que desfocam o que passa por baixo. O brilho
    cromático fica só na ação principal, no campo em uso e no carimbo do
    resultado. Nada de cor forte: o dono pediu cores claras, sem rosa. Medidas em múltiplos de 4 px; alvo de toque de 48 px. */
-@font-face { font-family: "Archivo"; src: url("Archivo.ttf?v=914d967f96") format("truetype"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("Archivo.ttf?v=660a524fb4") format("truetype"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root {
   --noite: #EEF3F8; --tinta: #0F1F33; --fraca: #50607A; --clara: #50607A;
   --vidro: rgba(255, 255, 255, .62); --vidro-forte: rgba(255, 255, 255, .90); --aro: rgba(255, 255, 255, .95); --fio: rgba(15, 31, 51, .12);
@@ -33,7 +33,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* barras foscas */
 #topo, #abas { background: rgba(255, 255, 255, .58); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
 #topo { position: fixed; inset: 0 0 auto 0; height: var(--topo); padding: 0 var(--margem); color: var(--tinta); border-bottom: 1px solid rgba(15, 31, 51, .08); display: flex; align-items: center; justify-content: space-between; z-index: 5; }
-#topo-titulo, #abas::before { font-size: 20px; font-weight: 800; letter-spacing: .01em; background: url("marca.svg?v=914d967f96") left center / 30px 30px no-repeat; padding-left: 38px; line-height: 30px; }
+#topo-titulo, #abas::before { font-size: 20px; font-weight: 800; letter-spacing: .01em; background: url("marca.svg?v=660a524fb4") left center / 30px 30px no-repeat; padding-left: 38px; line-height: 30px; }
 #selo { font-size: 11px; font-weight: 700; padding: 4px 10px 3px; border-radius: 999px; background: rgba(255, 255, 255, .7); border: 1px solid rgba(15, 31, 51, .10); }
 #selo.teste { color: var(--ambar); } #selo.producao { color: var(--verde); }
 
@@ -204,3 +204,7 @@ button.elo { border: 0; background: none; color: var(--anil); min-height: 44px; 
 @media (min-width: 1240px) {
   #resumo { position: fixed; top: calc(var(--topo) + 56px); left: calc(var(--lateral) + var(--margem) + 744px); width: 320px; max-height: calc(100vh - var(--topo) - 190px); overflow-y: auto; margin: 0; }
 }
+
+/* Sugestão de cliente já cadastrado, logo abaixo do campo que está sendo digitado */
+.sugestoes:empty { display: none; }
+.sugestoes p { margin: 0 0 8px; }
