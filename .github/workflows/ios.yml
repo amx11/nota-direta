@@ -16,7 +16,7 @@ jobs:
   compilar:
     # Mac com processador Intel: em 24/12/2026 a fila dos Macs com processador Apple não entregava máquina.
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Montar o programa que vai dentro do aplicativo
@@ -33,9 +33,16 @@ jobs:
           set -o pipefail
           xcodebuild test -project NotaDireta.xcodeproj -scheme NotaDireta \
             -destination "platform=iOS Simulator,name=$APARELHO" -resultBundlePath Resultado.xcresult 2>&1 | grep -E "error|warning: unable|Test Case|Test Suite|passed|failed|\*\* TEST|não abriu|Executed" | tail -40
+      - name: Andamento anotado pelo aplicativo
+        if: always()
+        run: |
+          for aparelho in $(xcrun simctl list devices | grep -E "\(Booted\)" | grep -oE "[0-9A-F-]{36}"); do
+            pasta=$(xcrun simctl get_app_container "$aparelho" com.notadireta.app data 2>/dev/null) || continue
+            echo "--- diário do aplicativo"; cat "$pasta/Documents/diario.txt" 2>/dev/null || echo "(o aplicativo não anotou nada)"
+          done
       - name: Tirar as fotos do resultado
         if: always()
-        run: cd ios && (xcrun xcresulttool export attachments --path Resultado.xcresult --output-path fotos && ls -la fotos) || echo "sem fotos"
+        run: cd ios && (xcrun xcresulttool export attachments --path Resultado.xcresult --output-path fotos && ls fotos | grep -c png) || echo "sem fotos"
       - name: Pacote para iPhone, sem assinatura
         run: |
           cd ios

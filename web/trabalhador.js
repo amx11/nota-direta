@@ -14,6 +14,7 @@ let recebeInicio;
 const inicio = new Promise((resolve) => { recebeInicio = resolve; });
 onmessage = (evento) => { if (evento.data.acao === "iniciar") recebeInicio(evento.data); else atender(evento.data); };
 
+postMessage({ tipo: "andamento", texto: "Carregando o Python" });
 const { loadPyodide } = await import(PYODIDE + "pyodide.mjs");  // worker do tipo módulo
 let modo = "demonstracao";
 // Grava no armazenamento do navegador o que o programa escreveu na pasta de dados.

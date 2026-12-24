@@ -7,6 +7,7 @@
 //   /__nativo/cofre    proteção do certificado guardado, com chave que fica no cofre do iPhone
 //   /__nativo/arquivo  abrir ou compartilhar o PDF e o XML da nota
 //   /__nativo/copiar   copiar um texto
+//   /__nativo/diario   anotar o andamento e os erros da abertura
 // O núcleo chama esses endereços de dentro do próprio programa (web/inicio_ios.py).
 import CryptoKit
 import SwiftUI
@@ -154,6 +155,16 @@ final class Programa: NSObject, WKURLSchemeHandler {
                 let raiz = cena?.windows.first(where: { $0.isKeyWindow })?.rootViewController
                 folha.popoverPresentationController?.sourceView = raiz?.view   // iPad
                 raiz?.present(folha, animated: true)
+            }
+            respondeJSON(tarefa, [:])
+        case "diario":
+            // Andamento e erros da abertura, gravados num arquivo do aplicativo: é o que permite saber,
+            // sem olhar a tela, até onde o programa chegou (a conferência automática lê este arquivo).
+            let linha = ISO8601DateFormatter().string(from: Date()) + "  " + (p["texto"] as? String ?? "") + "\n"
+            if let pasta = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                let arquivo = pasta.appendingPathComponent("diario.txt")
+                if let escrita = try? FileHandle(forWritingTo: arquivo) { escrita.seekToEndOfFile(); escrita.write(Data(linha.utf8)); try? escrita.close() }
+                else { try? Data(linha.utf8).write(to: arquivo) }
             }
             respondeJSON(tarefa, [:])
         case "copiar":

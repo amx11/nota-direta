@@ -15,17 +15,30 @@
   const cortina = document.createElement("div");
   cortina.id = "carregando";
   cortina.style.cssText = "position:fixed;inset:0;z-index:50;background:#F4F6F5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:32px;font-family:Roboto,'Segoe UI',system-ui,sans-serif;color:#16211F";
-  cortina.innerHTML = "<strong style='font-size:20px;margin-bottom:8px'>Nota Direta</strong><span id='carregando-texto' style='color:#5C6B68'>Abrindo o programa no navegador</span><span style='color:#5C6B68;font-size:14px;margin-top:16px;max-width:320px'>" + (IOS ? "A primeira abertura leva alguns segundos." : CONTA ? "Na primeira vez leva alguns segundos: o programa é baixado para rodar no seu aparelho." : "Na primeira vez leva alguns segundos: o programa inteiro é baixado para rodar aqui, sem servidor.") + "</span>";
+  cortina.innerHTML = "<strong style='font-size:20px;margin-bottom:8px'>Nota Direta</strong><span id='carregando-texto' style='color:#5C6B68'>" + (IOS ? "Abrindo o programa" : "Abrindo o programa no navegador") + "</span><span style='color:#5C6B68;font-size:14px;margin-top:16px;max-width:320px'>" + (IOS ? "A primeira abertura leva alguns segundos." : CONTA ? "Na primeira vez leva alguns segundos: o programa é baixado para rodar no seu aparelho." : "Na primeira vez leva alguns segundos: o programa inteiro é baixado para rodar aqui, sem servidor.") + "</span>";
   document.addEventListener("DOMContentLoaded", () => document.body.append(cortina));
 
+  // No aplicativo de iPhone, o andamento e os erros da abertura vão para um arquivo do aplicativo.
+  const diario = (texto) => { if (IOS) fetch("/__nativo/diario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto: String(texto).slice(0, 600) }) }).catch(() => {}); };
+  if (IOS) {
+    diario("página aberta: " + navigator.userAgent);
+    window.addEventListener("error", (e) => diario("erro na página: " + (e.message || e.type) + " " + (e.filename || "") + ":" + (e.lineno || "")));
+    window.addEventListener("unhandledrejection", (e) => diario("promessa rejeitada: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+    trabalhador.addEventListener("messageerror", () => diario("mensagem ilegível do núcleo"));
+  }
   trabalhador.onmessage = (evento) => {
     const m = evento.data;
+    if (m.tipo === "andamento" || m.tipo === "pronto" || m.tipo === "falha") diario(m.tipo + ": " + (m.texto || ""));
     if (m.tipo === "andamento") { const t = document.getElementById("carregando-texto"); if (t) t.textContent = m.texto; }
     else if (m.tipo === "pronto") { cortina.remove(); avisaPronto.resolve(); }
     else if (m.tipo === "falha") { const t = document.getElementById("carregando-texto"); if (t) t.textContent = "Não foi possível abrir o programa neste navegador. " + m.texto; avisaPronto.reject(new Error(m.texto)); }
     else if (pendentes.has(m.id)) { const p = pendentes.get(m.id); pendentes.delete(m.id); p(m); }
   };
-  trabalhador.onerror = (e) => avisaPronto.reject(new Error(e.message || "falha ao carregar"));
+  trabalhador.onerror = (e) => {
+    diario("erro no núcleo: " + (e.message || "falha ao carregar") + " " + (e.filename || "") + ":" + (e.lineno || ""));
+    const t = document.getElementById("carregando-texto"); if (t) t.textContent = "Não foi possível abrir o programa. " + (e.message || "");
+    avisaPronto.reject(new Error(e.message || "falha ao carregar"));
+  };
 
   const dizNaCortina = (texto, elo) => {
     const t = document.getElementById("carregando-texto") || cortina.querySelector("#carregando-texto");
