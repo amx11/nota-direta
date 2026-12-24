@@ -78,6 +78,9 @@ button.principal:disabled { background: #AEB9D6; border-color: #AEB9D6; }
 button.botao:disabled { color: #9AA5BA; }
 button.perigo { color: var(--vermelho); border-color: #E8C5C2; }
 button.elo { border: 0; background: none; color: var(--caneta); min-height: 44px; padding: 0; text-align: left; font-weight: 600; text-decoration: underline; text-decoration-color: var(--pauta); text-underline-offset: 4px; }
+.passos { margin: 0 0 16px; padding-left: 22px; }
+.passos li { margin-bottom: 8px; padding-left: 4px; }
+.passos li::marker { font-weight: 800; }
 .botoes { display: flex; flex-direction: column; gap: 8px; }
 .botoes.lado { flex-direction: row; }
 .botoes.lado > * { flex: 1; }

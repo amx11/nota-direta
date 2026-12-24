@@ -20,7 +20,7 @@ import threading
 import traceback
 from decimal import Decimal
 
-from . import banco as B, certificado, consultas, dps, eventos, marca, presumido, sefin, simples, tabelas
+from . import banco as B, certificado, consultas, dps, eventos, marca, presumido, remoto, sefin, simples, tabelas
 from .documentos import (
     decimal_br,
     formata_cep,
@@ -148,7 +148,11 @@ class Ponte:
         falta = []
         if em is None or not em.documento:
             falta.append("os dados da empresa")
-        if not cert["tem"]:
+        procuracao, vinculo = self.emissor.por_procuracao(), self.emissor.vinculo()
+        if procuracao:
+            if vinculo is None:
+                falta.append("o vínculo para emitir sem certificado")
+        elif not cert["tem"]:
             falta.append("o certificado digital")
         hoje = dt.date.today()
         rbt, folha = self.banco.ler("rbt12"), self.banco.ler("folha12")
@@ -161,6 +165,11 @@ class Ponte:
             "ambiente": ambiente,
             "teste": ambiente != sefin.PRODUCAO,
             "certificado": cert,
+            "modo": "procuracao" if procuracao else "certificado",
+            "servidor": self._servidor(),
+            "vinculo": None if vinculo is None else {
+                "procurador": vinculo.get("procurador") or {}, "cnpj": formata_documento(vinculo.get("cnpj") or ""), "servidor": vinculo["endereco"],
+            },
             "empresa": None if em is None else {
                 "documento": formata_documento(em.documento), "nome": em.nome, "regime": em.regime,
                 "municipio": em.municipio, "cidade": tabelas.nome_municipio(em.municipio),
@@ -283,33 +292,62 @@ class Ponte:
         texto = self.emissor.cliente(self.banco.ambiente()).testar(em.municipio)
         return {"texto": ("Demonstração: governo simulado. " if self.demonstracao else "") + texto}
 
+    # --- emissão por procuração (sem certificado próprio) ---------------------------------
+    def _servidor(self) -> str:
+        return str(self.banco.ler("servidor_procuracao") or marca.SERVIDOR_PROCURACAO or "")
+
+    def definir_modo(self, modo: str, servidor: str | None = None) -> dict:
+        """Escolhe entre emitir com o certificado do aparelho ou por procuração."""
+        if modo not in ("certificado", "procuracao"):
+            raise ErroDeUso("Modo de emissão inválido.")
+        if servidor is not None:
+            servidor = servidor.strip()
+            if servidor:
+                servidor = remoto.confere_endereco(servidor)
+            self.banco.gravar("servidor_procuracao", servidor)
+        if modo == "procuracao" and not self._servidor():
+            raise ErroDeUso("O serviço de emissão por procuração ainda não está disponível nesta versão.")
+        self.banco.gravar("modo_emissao", modo)
+        self.emissor._cliente = None
+        return self.estado()
+
+    def procuradora(self) -> dict:
+        """Nome e CNPJ da empresa que o cliente autoriza no Portal de Serviços da Receita."""
+        if not self._servidor():
+            raise ErroDeUso("O serviço de emissão por procuração ainda não está disponível nesta versão.")
+        return remoto.sobre(self._servidor(), self.emissor._transporte_remoto)["procurador"]
+
+    def vincular(self, codigo: str) -> dict:
+        em = self.banco.emitente()
+        if em is None or tipo_documento(em.documento) != "CNPJ":
+            raise ErroDeUso("Salve os dados da empresa antes de vincular.")
+        if not self._servidor():
+            raise ErroDeUso("O serviço de emissão por procuração ainda não está disponível nesta versão.")
+        if not str(codigo or "").strip():
+            raise ErroDeUso("Digite o código de ativação.")
+        cnpj = limpa_documento(em.documento)
+        r = remoto.ativar(self._servidor(), cnpj, codigo, f"{marca.NOME} {marca.VERSAO}", self.emissor._transporte_remoto)
+        self.emissor.vincular(self._servidor(), r["chave"], cnpj, r.get("procurador") or {})
+        self.banco.gravar("modo_emissao", "procuracao")
+        return self.estado()
+
+    def desvincular(self) -> dict:
+        try:
+            cliente = self.emissor.cliente()
+            if isinstance(cliente, remoto.ClienteRemoto):
+                cliente.desvincular()
+        except (sefin.SefinErro, certificado.CertificadoErro):
+            pass  # sem rede o aparelho esquece a chave do mesmo jeito; ela não serve a mais ninguém
+        self.emissor.desvincular()
+        return self.estado()
+
     def certificado_demonstracao(self) -> dict:
         """Só na demonstração: cria um certificado de mentira para experimentar o programa."""
         if not self.demonstracao:
             raise ErroDeUso("Disponível só na demonstração.")
-        import datetime as _dt
-
-        from cryptography import x509
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import rsa
-        from cryptography.hazmat.primitives.serialization import pkcs12
-        from cryptography.x509.oid import NameOID
-
         em = self.banco.emitente()
         cnpj = limpa_documento(em.documento) if em and tipo_documento(em.documento) == "CNPJ" else "11222333000181"
-        chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        nome = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"CERTIFICADO DE DEMONSTRACAO:{cnpj}")])
-        agora = _dt.datetime.now(_dt.timezone.utc)
-        valor = cnpj.encode("ascii")
-        cert = (
-            x509.CertificateBuilder().subject_name(nome).issuer_name(nome).public_key(chave.public_key())
-            .serial_number(x509.random_serial_number()).not_valid_before(agora - _dt.timedelta(days=1))
-            .not_valid_after(agora + _dt.timedelta(days=365))
-            .add_extension(x509.SubjectAlternativeName([x509.OtherName(x509.ObjectIdentifier("2.16.76.1.3.3"), bytes([0x04, len(valor)]) + valor)]), critical=False)
-            .sign(chave, hashes.SHA256())
-        )
-        pfx = pkcs12.serialize_key_and_certificates(b"demo", chave, cert, None, serialization.BestAvailableEncryption(b"demonstracao"))
-        return self.guardar_certificado(base64.b64encode(pfx).decode("ascii"), "demonstracao")
+        return self.guardar_certificado(base64.b64encode(pfx_de_demonstracao(cnpj)).decode("ascii"), "demonstracao")
 
     # --- buscas -----------------------------------------------------------------------
     def buscar_municipios(self, texto: str) -> list:
@@ -553,13 +591,25 @@ class Ponte:
         reg = self.banco.nota(r.nota_id) if r.nota_id is not None else None
         return {
             "ok": r.ok, "situacao": r.situacao, "id": r.nota_id, "chave": r.chave, "numero": r.numero_nfse,
-            "texto": r.texto, "mensagens": r.mensagens, "dicas": dicas_para(r.mensagens),
+            "texto": r.texto, "mensagens": r.mensagens, "dicas": self._dicas(r.mensagens),
             "problemas": [{"campo": p.campo, "texto": p.texto} for p in dps.impeditivos(r.problemas)],
             "teste": bool(reg) and reg["ambiente"] != sefin.PRODUCAO,
             "demonstracao": self.demonstracao,
             "cliente": (reg["cliente_nome"] or "Consumidor não identificado") if reg else "",
             "valor": formata_moeda(Decimal(reg["valor"])) if reg else "",
         }
+
+    def _dicas(self, mensagens: list[str]) -> list[str]:
+        """Por procuração, a recusa E0718 quer dizer que a procuração não existe ou venceu."""
+        v = self.emissor.vinculo() if self.emissor.por_procuracao() else None
+        if v and any("E0718" in m for m in mensagens):
+            quem = v.get("procurador") or {}
+            return [
+                f"O governo não achou a procuração. No Portal de Serviços da Receita (servicos.receitafederal.gov.br), em Nova Autorização, "
+                f"autorize {quem.get('nome') or 'a procuradora'} ({quem.get('documento') or 'CNPJ indicado em Minha empresa'}) para o serviço da NFS-e e emita de novo.",
+                "Confira também se a procuração está dentro da validade e se foi feita pelo CNPJ desta empresa.",
+            ]
+        return dicas_para(mensagens)
 
     def emitir(self, nota: dict, id: int | None = None) -> dict:
         return self._resultado(self.emissor.emitir(self._nota(nota), id))
@@ -718,6 +768,7 @@ _PUBLICOS = {
     "clientes", "salvar_cliente", "apagar_cliente", "servicos", "salvar_servico", "apagar_servico",
     "conferir", "emitir", "salvar_rascunho", "resolver", "cancelar", "notas", "nota", "apagar_nota",
     "arquivo_pdf", "arquivo_xml", "autoteste", "certificado_demonstracao",
+    "definir_modo", "procuradora", "vincular", "desvincular",
 }
 
 
@@ -762,3 +813,27 @@ def chamar(metodo: str, argumentos_json: str = "{}") -> str:
             {"ok": False, "erro": "O aplicativo encontrou um erro inesperado.", "detalhe": f"{type(e).__name__}: {e}",
              "rastro": traceback.format_exc()[-1500:]}, ensure_ascii=False,
         )
+
+
+def pfx_de_demonstracao(cnpj: str, titulo: str = "CERTIFICADO DE DEMONSTRACAO") -> bytes:
+    """Certificado de mentira (autoassinado), só para a demonstração. Senha: demonstracao."""
+    import datetime as _dt
+    
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from cryptography.x509.oid import NameOID
+    chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nome = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"{titulo}:{cnpj}")])
+    agora = _dt.datetime.now(_dt.timezone.utc)
+    valor = cnpj.encode("ascii")
+    cert = (
+        x509.CertificateBuilder().subject_name(nome).issuer_name(nome).public_key(chave.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(agora - _dt.timedelta(days=1))
+        .not_valid_after(agora + _dt.timedelta(days=365))
+        .add_extension(x509.SubjectAlternativeName([x509.OtherName(x509.ObjectIdentifier("2.16.76.1.3.3"), bytes([0x04, len(valor)]) + valor)]), critical=False)
+        .sign(chave, hashes.SHA256())
+    )
+    pfx = pkcs12.serialize_key_and_certificates(b"demo", chave, cert, None, serialization.BestAvailableEncryption(b"demonstracao"))
+    return pfx

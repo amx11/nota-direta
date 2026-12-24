@@ -108,8 +108,39 @@ def iniciar() -> None:
     certificado.usar_cofre(lambda d: d, lambda d: d)
     consultas._json = _json_pelo_navegador
     banco = B.Banco()
-    ponte.iniciar(emissor=emissao.Emissor(banco, transporte=GovernoDeDemonstracao(banco)), demonstracao=True)
+    governo = GovernoDeDemonstracao(banco)
+    banco.gravar("servidor_procuracao", "https://demonstracao.invalid")
+    ponte.iniciar(emissor=emissao.Emissor(banco, transporte=governo, transporte_remoto=_procuracao_de_demonstracao(governo)), demonstracao=True)
     _exemplo(banco)
+
+
+def _procuracao_de_demonstracao(governo):
+    """O serviço de procuração de verdade (notadireta/servidor), rodando dentro da página,
+    com uma procuradora de mentira. Qualquer empresa se vincula com o código DEMONSTRA."""
+    estado = {}
+
+    def leva(metodo, url, corpo, cabecalhos):
+        from notadireta import remoto
+        from notadireta.certificado import carregar_pfx
+        from notadireta.servidor.guarda import Guarda, GuardaErro
+        from notadireta.servidor.servico import Servico
+
+        if "servico" not in estado:   # criado no primeiro uso: gerar a chave da procuradora leva alguns segundos
+            cert = carregar_pfx(ponte.pfx_de_demonstracao("11444777000161", "PROCURADORA DE DEMONSTRACAO"), "demonstracao")
+            estado["servico"] = Servico(Guarda(), cert, transporte=governo)
+            estado["direto"] = remoto.transporte_local(estado["servico"])
+        if url.endswith("/v1/ativar"):
+            guarda = estado["servico"].guarda
+            try:
+                cnpj = str(json.loads(corpo or b"{}").get("cnpj") or "")
+                if not guarda.conta(cnpj):
+                    guarda.nova_conta(cnpj, "Empresa da demonstração")
+                guarda.novo_codigo(cnpj, codigo="DEMONSTRA")
+            except (GuardaErro, ValueError):
+                pass   # CNPJ inválido: o serviço responde que o código não confere
+        return estado["direto"](metodo, url, corpo, cabecalhos)
+
+    return leva
 
 
 def _exemplo(banco: B.Banco) -> None:

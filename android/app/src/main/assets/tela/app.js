@@ -85,6 +85,8 @@ function h(tag, props, ...filhos) {
 const $ = (sel) => document.querySelector(sel);
 const campo = (rotulo, entrada) => h("label", { class: "campo" }, h("span", {}, rotulo), entrada);
 const aviso = (tipo, texto) => (texto ? h("div", { class: "aviso " + tipo, role: tipo === "erro" ? "alert" : "status" }, texto) : null);
+// Endereço de fora (portal da Receita): no aparelho abre no navegador do sistema; na web, em outra aba.
+const abrirLink = (url) => { if (noAparelho) window.location.href = url; else window.open(url, "_blank", "noopener"); };
 const passo = (n, texto) => h("h2", { class: "passo" }, h("span", { class: "num" }, String(n)), texto);
 const botao = (texto, aoClicar, classe = "") => h("button", { type: "button", class: "botao " + classe, onclick: aoClicar }, texto);
 const elo = (texto, aoClicar) => h("button", { type: "button", class: "elo", onclick: aoClicar }, texto);
@@ -714,12 +716,57 @@ async function telaEmpresa() {
     } catch (e) { erro.replaceChildren(aviso("erro", e.message)); erro.scrollIntoView({ block: "center" }); }
   };
   const tipoAviso = { ok: "certo", vence: "atencao", vencido: "erro", falta: "atencao" }[c.situacao];
+  // Emissão sem certificado: o cliente dá procuração a uma empresa, e o serviço dela assina.
+  const procuracao = est.modo === "procuracao", v = est.vinculo;
+  const redesenha = async () => { await atualizaEstado(); S.empresaPendente = d; desenha(); };
+  const trocaModo = async (modo) => { try { await api("definir_modo", { modo }); await redesenha(); } catch (e) { mostraErro(e); } };
+  const abasModo = h("div", { class: "subabas", role: "tablist" },
+    [["certificado", "Com meu certificado"], ["procuracao", "Sem certificado"]].map(([k, nome]) =>
+      h("button", { type: "button", role: "tab", "aria-selected": String(est.modo === k), onclick: () => trocaModo(k) }, nome)));
+  const quem = h("div", {}), testeVinculo = h("div", {});
+  let codigo = "";
+  if (procuracao && !v) {
+    api("procuradora").then(
+      (p) => quem.replaceChildren(aviso("neutro", "Empresa procuradora\n" + p.nome + "\nCNPJ " + p.documento),
+        botao("Copiar o CNPJ da procuradora", () => { nativo("copiar", p.documento); recado("CNPJ copiado"); }), h("div", { style: "height:12px" })),
+      (e) => quem.replaceChildren(aviso("erro", "Não foi possível falar com o serviço de emissão. " + e.message)));
+  }
+  const blocoVinculo = !procuracao ? null : v ? [
+    aviso("certo", "Aparelho vinculado.\nAs notas de " + v.cnpj + " são assinadas por " + (v.procurador.nome || "a procuradora") + (v.procurador.documento ? " (CNPJ " + v.procurador.documento + ")." : ".")),
+    h("p", { class: "fraco" }, "A procuração é sua: você pode cancelar quando quiser, no Portal de Serviços da Receita."),
+    h("div", { class: "botoes" },
+      botao("Testar a conexão", async () => {
+        try { const r = await comEspera("Testando a conexão com o serviço e com o governo", () => api("testar_conexao")); testeVinculo.replaceChildren(aviso("certo", r.texto)); }
+        catch (e) { testeVinculo.replaceChildren(aviso("erro", "O teste não passou. " + e.message)); }
+      }),
+      botao("Desvincular este aparelho", async () => { try { await api("desvincular"); recado("Aparelho desvinculado"); await redesenha(); } catch (e) { mostraErro(e); } }, "perigo")),
+    testeVinculo,
+  ] : [
+    h("p", { class: "fraco" }, "Para quem não tem certificado digital. Você autoriza uma vez, com a conta gov.br da empresa, e as notas passam a ser assinadas pela empresa procuradora."),
+    quem,
+    h("ol", { class: "passos" },
+      h("li", {}, "Abra o Portal de Serviços da Receita e entre com a conta gov.br."),
+      h("li", {}, "Em Nova Autorização, informe o CNPJ da procuradora e o prazo de validade."),
+      h("li", {}, "Marque o serviço da NFS-e, confirme e assine."),
+      h("li", {}, "Volte aqui, com os dados da empresa já salvos, e digite o código de ativação.")),
+    botao("Abrir o Portal de Serviços da Receita", () => abrirLink("https://servicos.receitafederal.gov.br/")),
+    h("div", { style: "height:12px" }),
+    est.demonstracao ? aviso("atencao", "Na demonstração o vínculo é simulado. Use o código DEMONSTRA.") : null,
+    campo("Código de ativação", entrada("", (x) => { codigo = x; }, { placeholder: "XXXXX-XXXXX", autocapitalize: "characters", autocomplete: "off" })),
+    botao("Vincular", async () => {
+      try { await comEspera("Vinculando o aparelho", () => api("vincular", { codigo })); recado("Aparelho vinculado"); await redesenha(); }
+      catch (e) { mostraErro(e); }
+    }, "principal"),
+  ];
   return [
     h("h1", {}, "Minha empresa"),
     h("p", { class: "fraco" }, "Preenchidos uma vez, valem para todas as notas."),
     avisoDemonstracao(),
     h("section", { class: "cartao" },
-      h("h2", {}, "Certificado digital"),
+      h("h2", {}, est.servidor ? "Como a nota é assinada" : "Certificado digital"),
+      est.servidor ? abasModo : null,
+      blocoVinculo,
+      procuracao ? null : h("div", {},
       aviso(tipoAviso, c.tem ? c.titular + "\n" + c.tipo + " " + c.documento + "\nVálido até " + c.valido_ate + "." + (c.texto ? "\n" + c.texto : "") : c.texto + " Sem ele o governo não aceita a nota."),
       c.tem ? null : h("p", { class: "fraco" }, "É o arquivo .pfx ou .p12 do e-CNPJ (para MEI serve o e-CPF do titular). Ele e a senha ficam guardados só neste aparelho, protegidos pelo cofre do Android."),
       h("div", { class: "botoes" },
@@ -732,7 +779,7 @@ async function telaEmpresa() {
           try { const r = await comEspera("Testando a conexão com o governo", () => api("testar_conexao")); teste.replaceChildren(aviso("certo", r.texto)); }
           catch (e) { teste.replaceChildren(aviso("erro", "O teste não passou. " + e.message)); }
         }) : null),
-      teste),
+      teste)),
     h("section", { class: "cartao" },
       h("h2", {}, "Dados da empresa"),
       campo("CNPJ", entrada(d.documento, (v) => { d.documento = v; }, { inputmode: "text", placeholder: "00.000.000/0000-00" })),
@@ -765,6 +812,12 @@ async function telaEmpresa() {
           h("option", { value: "sha1", selected: d.assinatura === "sha1" }, "SHA-1 (só se o governo recusar a assinatura)"))),
         h("label", { class: "marcar" }, h("input", { type: "checkbox", checked: d.leiaute_r4, onchange: (e) => { d.leiaute_r4 = e.target.checked; } }),
           "Enviar os campos novos do Simples Nacional (Release 4 da Nota Técnica 009)"),
+        campo("Endereço do serviço de emissão sem certificado", entrada(est.servidor, (x) => { d.servidor = x; }, { inputmode: "url", placeholder: "https://" })),
+        botao("Gravar o endereço do serviço", async () => {
+          try { await api("definir_modo", { modo: est.modo, servidor: d.servidor === undefined ? est.servidor : d.servidor }); recado("Endereço gravado"); await redesenha(); }
+          catch (e) { mostraErro(e); }
+        }),
+        h("div", { style: "height:8px" }),
         botao("Verificar o aplicativo", verificarAplicativo)) : null),
     erro,
     botao("Salvar", () => salvar(false), "principal"),

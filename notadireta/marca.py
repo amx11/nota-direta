@@ -5,10 +5,13 @@ import os
 from pathlib import Path
 
 NOME = "Nota Direta"
-VERSAO = "0.2.0"
+VERSAO = "0.3.0"
 # Vai no campo verAplic da DPS (máximo de 20 caracteres no esquema).
 VER_APLIC = f"NotaDireta_{VERSAO}"[:20]
 PASTA = "NotaDireta"
+# Endereço do serviço de emissão por procuração (notadireta/servidor). Vazio enquanto
+# o serviço não estiver no ar: a opção de emitir sem certificado fica indisponível.
+SERVIDOR_PROCURACAO = ""
 
 
 def pasta_dados() -> Path:

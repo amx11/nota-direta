@@ -114,8 +114,18 @@ public class MainActivity extends Activity {
         tela.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest pedido) {
-                // Nada além da própria tela é carregado aqui dentro.
-                return !pedido.getUrl().toString().startsWith("file:///android_asset/tela/");
+                // Nada além da própria tela é carregado aqui dentro. Endereço https de fora
+                // (o portal da Receita, por exemplo) abre no navegador do aparelho.
+                String destino = pedido.getUrl().toString();
+                if (destino.startsWith("file:///android_asset/tela/")) return false;
+                if (destino.startsWith("https://")) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, pedido.getUrl()));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        android.widget.Toast.makeText(MainActivity.this, "Não há navegador instalado para abrir o endereço.", android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }
+                return true;
             }
         });
     }

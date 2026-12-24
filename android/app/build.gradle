@@ -67,7 +67,7 @@ dependencies {
 // notadireta a cada compilação (sem a tela de computador, que usa Qt).
 def copiaNucleo = tasks.register("copiaNucleo", Sync) {
     from("../../notadireta") {
-        exclude "gui/**", "__main__.py", "**/__pycache__/**", "dados/icone.*"
+        exclude "gui/**", "servidor/**", "__main__.py", "**/__pycache__/**", "dados/icone.*"
     }
     into "src/main/python/notadireta"
 }

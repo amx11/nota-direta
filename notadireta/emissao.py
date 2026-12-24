@@ -12,8 +12,9 @@ from decimal import Decimal
 from pathlib import Path
 
 from . import assinatura, banco as B, dps, eventos, marca, nfse, presumido, sefin, simples, tabelas
-from .certificado import Certificado, CertificadoErro, abrir_guardado, conferir_para_emitente
-from .documentos import tipo_documento
+from . import remoto
+from .certificado import Certificado, CertificadoErro, abrir_guardado, conferir_para_emitente, desproteger, proteger
+from .documentos import limpa_documento, tipo_documento
 
 
 @dataclass
@@ -97,8 +98,11 @@ def sugestao_fiscal(codigo_servico: str) -> dict:
 
 class Emissor:
     def __init__(self, banco: B.Banco, cert: Certificado | None = None, cliente: sefin.Cliente | None = None,
-                 transporte: sefin.Transporte | None = None):
+                 transporte: sefin.Transporte | None = None, transporte_remoto: sefin.Transporte | None = None):
         self.banco = banco
+        # Como chegar ao serviço de procuração. Vazio = HTTPS normal; testes e a
+        # demonstração ligam direto a um serviço na mesma memória.
+        self._transporte_remoto = transporte_remoto
         self._cert = cert
         self._cliente = cliente
         # Quem leva as mensagens ao governo. Vazio = conexão normal. A demonstração
@@ -116,9 +120,41 @@ class Emissor:
         self._cert = cert
         self._cliente = None
 
-    def cliente(self, ambiente: str | None = None) -> sefin.Cliente:
+    # --- emissão por procuração: sem certificado no aparelho -------------------------
+    def por_procuracao(self) -> bool:
+        return self.banco.ler("modo_emissao", "certificado") == "procuracao"
+
+    def vinculo(self) -> dict | None:
+        v = self.banco.ler("vinculo")
+        return v if isinstance(v, dict) and v.get("chave") and v.get("endereco") else None
+
+    def vincular(self, endereco: str, chave: str, cnpj: str, procurador: dict) -> None:
+        """Guarda a chave do aparelho, protegida pelo cofre (a mesma proteção do certificado)."""
+        import base64
+
+        self.banco.gravar("vinculo", {
+            "endereco": remoto.confere_endereco(endereco), "cnpj": limpa_documento(cnpj), "procurador": procurador,
+            "chave": base64.b64encode(proteger(chave.encode("utf-8"))).decode("ascii"),
+        })
+        self._cliente = None
+
+    def desvincular(self) -> None:
+        self.banco.gravar("vinculo", None)
+        self._cliente = None
+
+    def cliente(self, ambiente: str | None = None):
         ambiente = ambiente or self.banco.ambiente()
-        if self._cliente is None or self._cliente.ambiente != ambiente:
+        if self.por_procuracao():
+            v = self.vinculo()
+            if v is None:
+                raise remoto.VinculoErro("Este aparelho não está vinculado ao serviço de emissão. Faça o vínculo em Minha empresa.")
+            if not isinstance(self._cliente, remoto.ClienteRemoto) or self._cliente.ambiente != ambiente:
+                import base64
+
+                chave = desproteger(base64.b64decode(v["chave"])).decode("utf-8")
+                self._cliente = remoto.ClienteRemoto(v["endereco"], chave, ambiente, self._transporte_remoto)
+            return self._cliente
+        if self._cliente is None or self._cliente.ambiente != ambiente or isinstance(self._cliente, remoto.ClienteRemoto):
             self._cliente = sefin.Cliente(
                 self.certificado(), ambiente, enderecos=self.banco.ler(f"enderecos_{ambiente}"), transporte=self._transporte,
             )
@@ -191,6 +227,13 @@ class Emissor:
 
     def conferir(self, nota: dps.Nota) -> list[dps.Problema]:
         problemas = dps.validar(nota, self.leiaute())
+        if self.por_procuracao():
+            v = self.vinculo()
+            if v is None:
+                problemas.append(dps.Problema("Vínculo", "Para emitir sem certificado, faça o vínculo em Minha empresa."))
+            elif v.get("cnpj") != limpa_documento(nota.emitente.documento):
+                problemas.append(dps.Problema("Vínculo", "O vínculo deste aparelho é de outro CNPJ. Refaça o vínculo em Minha empresa."))
+            return problemas
         try:
             cert = self.certificado()
         except CertificadoErro as e:
@@ -238,7 +281,8 @@ class Emissor:
         raiz = dps.montar(nota, self.leiaute())
         id_dps = raiz[0].get("Id")
         try:
-            assinatura.assinar(raiz, id_dps, self.certificado(), self.perfil_assinatura())
+            if not self.por_procuracao():   # por procuração quem assina é o serviço
+                assinatura.assinar(raiz, id_dps, self.certificado(), self.perfil_assinatura())
         except (CertificadoErro, assinatura.AssinaturaErro) as e:
             ident = self.banco.salvar_nota(nota, B.RASCUNHO, ident)
             return Resultado(False, B.RASCUNHO, ident, texto=f"Não foi possível assinar a nota: {e}")
@@ -340,7 +384,8 @@ class Emissor:
             return Resultado(False, B.AUTORIZADA, ident, mensagens=falhas, texto="Corrija os dados do cancelamento.")
         raiz = eventos.montar_cancelamento(registro["chave"], autor, motivo, texto, registro["ambiente"])
         try:
-            assinatura.assinar(raiz, raiz[0].get("Id"), self.certificado(), self.perfil_assinatura())
+            if not self.por_procuracao():
+                assinatura.assinar(raiz, raiz[0].get("Id"), self.certificado(), self.perfil_assinatura())
         except (CertificadoErro, assinatura.AssinaturaErro) as e:
             return Resultado(False, B.AUTORIZADA, ident, texto=f"Não foi possível assinar o cancelamento: {e}")
         falhas = eventos.conferir_esquema(raiz)

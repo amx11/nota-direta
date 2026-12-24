@@ -52,6 +52,8 @@ As telas foram capturadas na demonstração do navegador, em que o envio ao gove
 | `notadireta/sefin.py` | chamadas à API do governo |
 | `notadireta/emissao.py` | fluxo: numerar, assinar, enviar, tratar recusa e falta de resposta |
 | `notadireta/simples.py` | alíquota efetiva do Simples |
+| `notadireta/servidor/` | serviço de emissão por procuração (para quem não tem certificado) |
+| `notadireta/remoto.py` | o lado do aplicativo que fala com esse serviço |
 | `notadireta/presumido.py` | percentuais do Lucro Presumido para a estimativa de tributos |
 | `notadireta/danfse.py` | PDF da nota |
 | `notadireta/ponte.py` | porta única que a tela do aplicativo chama |
@@ -102,3 +104,45 @@ fixa, e conferida pelo resumo SHA-256.
 - O governo marcou para 24/12/2026 campos novos para o Simples Nacional (Release 4
   da NT 009). O programa já os monta, desligados; ligar em Empresa > opções
   técnicas quando o esquema novo for publicado e conferido.
+
+## Emissão sem certificado (por procuração)
+
+A API do governo só aceita conexão com certificado digital. Quem não tem
+certificado, como a maioria dos MEI, pode emitir por procuração: a regra E0718
+do Anexo I aceita a nota assinada por um procurador, e o item 11 do Guia do
+Emissor Público Nacional Web (versão 1.4) diz que a procuração vale para a API.
+
+Como funciona:
+
+1. O cliente entra no Portal de Serviços da Receita Federal
+   (https://servicos.receitafederal.gov.br/) com a conta gov.br, escolhe
+   "Nova Autorização", informa o CNPJ da empresa procuradora e marca o serviço
+   da NFS-e.
+2. No aplicativo, em Minha empresa, escolhe "Sem certificado" e digita o código
+   de ativação que recebeu.
+3. O aplicativo passa a mandar a nota sem assinatura para o serviço
+   (`notadireta/servidor`), que confere, assina com o certificado da procuradora
+   e envia ao governo.
+
+O serviço só assina documento do CNPJ dono da conta, sem assinatura prévia e
+dentro do esquema oficial, e guarda o registro de tudo o que assinou.
+
+Para ligar o serviço (Python 3.11 ou mais novo, com `cryptography` e `lxml` ou `xmlschema`):
+
+```
+set NOTADIRETA_PFX_SENHA=senha-do-certificado
+python -m notadireta.servidor iniciar --pfx empresa.pfx --porta 8444
+python -m notadireta.servidor conta nova 11.222.333/0001-81 "Nome do cliente"
+python -m notadireta.servidor contas
+python -m notadireta.servidor registro
+```
+
+Fora da própria máquina o serviço tem de ficar atrás de HTTPS (opções
+`--tls-cert` e `--tls-chave`, ou um proxy). O aplicativo recusa endereço que não
+comece com https. O endereço vai em `SERVIDOR_PROCURACAO`, em
+`notadireta/marca.py`, ou nas opções técnicas da tela Minha empresa; enquanto
+estiver vazio, a opção "Sem certificado" não aparece.
+
+Situação: testado de ponta a ponta com o governo simulado dos testes. Ainda não
+foi provado com o governo de verdade, porque depende do certificado da empresa
+procuradora e de uma procuração real.
