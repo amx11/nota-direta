@@ -9,7 +9,13 @@ targets:
   NotaDireta:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      # O programa inteiro vai dentro do aplicativo. A pasta é montada por
+      # `python3 ferramentas/publicar_web.py ios/programa` antes de gerar o projeto.
+      - path: programa
+        type: folder
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:
@@ -20,9 +26,6 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
-        # Só para a conferência automática, que serve o programa na própria máquina de teste.
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.notadireta.app

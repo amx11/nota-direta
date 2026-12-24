@@ -2,7 +2,9 @@
 // Dois modos, escolhidos pela página (web.js) na primeira mensagem:
 // - demonstração: tudo roda no navegador, o governo é simulado e nada fica guardado;
 // - conta (iPhone e computador): notas de verdade pelo serviço de emissão do site; os dados ficam
-//   guardados neste navegador (IndexedDB), numa pasta por empresa.
+//   guardados neste navegador (IndexedDB), numa pasta por empresa;
+// - ios: dentro do aplicativo de iPhone, que faz a conexão com o governo e guarda o certificado
+//   (web/inicio_ios.py); os dados ficam guardados no aplicativo.
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 
 // A escuta vem antes de qualquer espera. Num worker do tipo módulo, a mensagem que chega enquanto
@@ -28,7 +30,7 @@ const pronto = (async () => {
   await py.loadPackage(["cryptography", "micropip"]);
   const zip = await (await fetch("nucleo.zip")).arrayBuffer();
   py.unpackArchive(zip, "zip", { extractDir: "/nucleo" });
-  if (modo === "conta") {
+  if (modo !== "demonstracao") {
     postMessage({ tipo: "andamento", texto: "Abrindo os seus dados" });
     py.FS.mkdirTree(cfg.pasta);
     py.FS.mount(py.FS.filesystems.IDBFS, {}, cfg.pasta);
@@ -43,7 +45,10 @@ import sys
 sys.path.insert(0, "/nucleo")
 import micropip
 await micropip.install(["reportlab==4.2.5", "chardet", "xmlschema==3.4.3", "elementpath==4.6.0"], deps=False)
-` + (modo === "conta" ? `
+` + (modo === "ios" ? `
+import inicio_ios
+inicio_ios.iniciar(PASTA_DOS_DADOS)
+` : modo === "conta" ? `
 import inicio_conta
 inicio_conta.iniciar(ENDERECO_DO_SERVICO, PASTA_DOS_DADOS)
 ` : `
@@ -71,6 +76,6 @@ async function atender({ id, acao, metodo, argumentos, caminho }) {
       postMessage({ tipo: "arquivo", id, dados }, [dados.buffer]);
     }
   } catch (e) {
-    postMessage({ tipo: "resposta", id, texto: JSON.stringify({ ok: false, erro: modo === "conta" ? "O programa encontrou um erro." : "A demonstração encontrou um erro.", detalhe: String(e) }) });
+    postMessage({ tipo: "resposta", id, texto: JSON.stringify({ ok: false, erro: modo === "demonstracao" ? "A demonstração encontrou um erro." : "O programa encontrou um erro.", detalhe: String(e) }) });
   }
 }

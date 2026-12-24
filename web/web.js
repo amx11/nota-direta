@@ -4,6 +4,8 @@
   // Em /app/ é a versão com conta (iPhone e computador): notas de verdade pelo serviço de emissão do site.
   // Em qualquer outro endereço é a demonstração, com governo simulado.
   const CONTA = location.pathname.startsWith("/app");
+  // Dentro do aplicativo de iPhone o programa vem do próprio aplicativo (endereço notadireta://).
+  const IOS = location.protocol === "notadireta:";
   const trabalhador = new Worker("trabalhador.js", { type: "module" });
   const pendentes = new Map();
   let sequencia = 0;
@@ -13,7 +15,7 @@
   const cortina = document.createElement("div");
   cortina.id = "carregando";
   cortina.style.cssText = "position:fixed;inset:0;z-index:50;background:#F4F6F5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:32px;font-family:Roboto,'Segoe UI',system-ui,sans-serif;color:#16211F";
-  cortina.innerHTML = "<strong style='font-size:20px;margin-bottom:8px'>Nota Direta</strong><span id='carregando-texto' style='color:#5C6B68'>Abrindo o programa no navegador</span><span style='color:#5C6B68;font-size:14px;margin-top:16px;max-width:320px'>" + (CONTA ? "Na primeira vez leva alguns segundos: o programa é baixado para rodar no seu aparelho." : "Na primeira vez leva alguns segundos: o programa inteiro é baixado para rodar aqui, sem servidor.") + "</span>";
+  cortina.innerHTML = "<strong style='font-size:20px;margin-bottom:8px'>Nota Direta</strong><span id='carregando-texto' style='color:#5C6B68'>Abrindo o programa no navegador</span><span style='color:#5C6B68;font-size:14px;margin-top:16px;max-width:320px'>" + (IOS ? "A primeira abertura leva alguns segundos." : CONTA ? "Na primeira vez leva alguns segundos: o programa é baixado para rodar no seu aparelho." : "Na primeira vez leva alguns segundos: o programa inteiro é baixado para rodar aqui, sem servidor.") + "</span>";
   document.addEventListener("DOMContentLoaded", () => document.body.append(cortina));
 
   trabalhador.onmessage = (evento) => {
@@ -67,7 +69,7 @@
     };
     return { modo: "conta", api: location.origin + "/api", pasta: "/contas/" + empresa.cnpj };
   }
-  (CONTA ? abrirConta() : Promise.resolve({ modo: "demonstracao" })).then(
+  (IOS ? Promise.resolve({ modo: "ios", api: "", pasta: "/dados" }) : CONTA ? abrirConta() : Promise.resolve({ modo: "demonstracao" })).then(
     (cfg) => trabalhador.postMessage({ acao: "iniciar", ...cfg }),
     (e) => avisaPronto.reject(e));
 
@@ -83,6 +85,12 @@
     // Abre (ou baixa) um arquivo gerado pelo programa: PDF ou XML da nota.
     async abrir(caminho, tipo, nome) {
       const m = await pede({ acao: "arquivo", caminho });
+      if (IOS) {   // no iPhone quem abre ou compartilha o arquivo é o aparelho
+        let binario = "";
+        for (let i = 0; i < m.dados.length; i += 32768) binario += String.fromCharCode.apply(null, m.dados.subarray(i, i + 32768));
+        await fetch("/__nativo/arquivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome, tipo, dados: btoa(binario) }) });
+        return m.dados.length;
+      }
       const endereco = URL.createObjectURL(new Blob([m.dados], { type: tipo }));
       const elo = document.createElement("a");
       elo.href = endereco; elo.target = "_blank"; elo.rel = "noopener";

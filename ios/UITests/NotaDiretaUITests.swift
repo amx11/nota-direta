@@ -1,6 +1,7 @@
-// Conferência no simulador do iPhone: o programa abre de verdade no motor do Safari (WKWebView),
-// carrega o Python, desenha a tela e troca de aba. Usa a demonstração servida na própria máquina
-// de teste (endereço em ND_ENDERECO), então não depende do site nem de conta.
+// Conferência no simulador do iPhone, com o aplicativo completo (o programa vai dentro dele):
+// abre, carrega o núcleo, mostra Minha empresa e, ao digitar um CNPJ, busca os dados pela
+// conexão do próprio aparelho e descobre o regime. O CNPJ usado é o de uma empresa de capital
+// aberto, cujo cadastro é público.
 import XCTest
 
 final class NotaDiretaUITests: XCTestCase {
@@ -11,22 +12,25 @@ final class NotaDiretaUITests: XCTestCase {
         add(anexo)
     }
 
-    func testAbreOProgramaNoMotorDoSafari() throws {
+    func testOProgramaCompletoAbreEFalaPelaConexaoDoAparelho() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-endereco", ProcessInfo.processInfo.environment["ND_ENDERECO"] ?? "http://localhost:8770/"]
         app.launch()
 
-        // A primeira abertura baixa o Python inteiro: pode levar mais de um minuto no simulador.
-        let nota = app.webViews.staticTexts["Nova nota"].firstMatch
-        let abriu = nota.waitForExistence(timeout: 300)
-        foto("1-nova-nota")
-        XCTAssertTrue(abriu, "O programa não abriu no motor do Safari (WKWebView).")
-        XCTAssertTrue(app.webViews.staticTexts["Empresa de Exemplo (demonstração)"].firstMatch.waitForExistence(timeout: 20), "A empresa de exemplo não apareceu.")
+        // A primeira abertura carrega o núcleo inteiro: pode levar mais de um minuto no simulador.
+        let empresa = app.webViews.staticTexts["Minha empresa"].firstMatch
+        let abriu = empresa.waitForExistence(timeout: 300)
+        foto("1-minha-empresa")
+        XCTAssertTrue(abriu, "O programa não abriu dentro do aplicativo.")
+        XCTAssertTrue(app.webViews.buttons["Cadastrar certificado"].firstMatch.waitForExistence(timeout: 20), "Falta a opção de cadastrar o certificado, que o Android tem.")
 
-        app.webViews.buttons["Empresa"].firstMatch.tap()
-        let empresa = app.webViews.staticTexts["Minha empresa"].firstMatch.waitForExistence(timeout: 30)
-        foto("2-minha-empresa")
-        XCTAssertTrue(empresa, "A aba Empresa não abriu.")
+        let cnpj = app.webViews.textFields.firstMatch
+        XCTAssertTrue(cnpj.waitForExistence(timeout: 20), "O campo do CNPJ não apareceu.")
+        cnpj.tap()
+        cnpj.typeText("33000167000101")
+        let regime = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "declaração de")).firstMatch
+        let descobriu = regime.waitForExistence(timeout: 60)
+        foto("2-regime-descoberto")
+        XCTAssertTrue(descobriu, "A busca do CNPJ pela conexão do aparelho não trouxe o regime.")
 
         app.webViews.buttons["Notas"].firstMatch.tap()
         sleep(3)

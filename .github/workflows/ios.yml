@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['ios/**', 'web/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'web/**', 'notadireta/**', 'android/app/src/main/assets/tela/**', '.github/workflows/ios.yml']
 permissions:
   contents: read
 concurrency:
@@ -18,11 +18,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Montar a versão do navegador e servir nesta máquina
-        run: |
-          python3 ferramentas/publicar_web.py web/saida
-          (cd web/saida && nohup python3 -m http.server 8770 >/dev/null 2>&1 &)
-          sleep 2 && curl -sf -o /dev/null http://localhost:8770/index.html && echo "servindo em http://localhost:8770/"
+      - name: Montar o programa que vai dentro do aplicativo
+        run: python3 ferramentas/publicar_web.py ios/programa && ls ios/programa
       - name: Gerar o projeto do Xcode
         run: |
           brew install xcodegen >/dev/null
@@ -33,7 +30,7 @@ jobs:
           APARELHO=$(xcrun simctl list devices available | grep -o 'iPhone [0-9][0-9][^(]*' | sed 's/ *$//' | sort -u | tail -1)
           echo "Simulador: $APARELHO"
           set -o pipefail
-          TEST_RUNNER_ND_ENDERECO=http://localhost:8770/ xcodebuild test -project NotaDireta.xcodeproj -scheme NotaDireta \
+          xcodebuild test -project NotaDireta.xcodeproj -scheme NotaDireta \
             -destination "platform=iOS Simulator,name=$APARELHO" -resultBundlePath Resultado.xcresult 2>&1 | grep -E "error|warning: unable|Test Case|Test Suite|passed|failed|\*\* TEST|não abriu|Executed" | tail -40
       - name: Tirar as fotos do resultado
         if: always()

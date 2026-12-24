@@ -50,6 +50,7 @@ def montar(saida: Path) -> None:
             z.write(arq, f"PIL/{arq.name}")
         z.write(WEB / "inicio_web.py", "inicio_web.py")
         z.write(WEB / "inicio_conta.py", "inicio_conta.py")
+        z.write(WEB / "inicio_ios.py", "inicio_ios.py")
     carimba(saida)
     tamanho = sum(a.stat().st_size for a in saida.rglob("*") if a.is_file() and ".git" not in a.parts)
     print(f"Site montado em {saida} ({tamanho // 1024} KB)")
