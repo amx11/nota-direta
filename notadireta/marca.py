@@ -12,6 +12,8 @@ PASTA = "NotaDireta"
 # Endereço do serviço de emissão por procuração (notadireta/servidor). Vazio enquanto
 # o serviço não estiver no ar: a opção de emitir sem certificado fica indisponível.
 SERVIDOR_PROCURACAO = ""
+# Onde o aplicativo pergunta qual é a versão mais recente (ver notadireta/atualizacao.py).
+ENDERECO_VERSAO = "https://nfdireta.com/versao.json"
 
 
 def pasta_dados() -> Path:

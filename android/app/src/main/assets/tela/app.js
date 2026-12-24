@@ -248,6 +248,27 @@ async function desenha() {
 }
 
 const LINK_APK = "https://github.com/amx11/nota-direta/releases/latest";
+// Canal de atualização: o aplicativo perguntou ao site e há versão mais nova. O navegador do
+// aparelho baixa o APK; a pessoa abre o arquivo e confirma. Os dados continuam no aparelho.
+function avisoAtualizacao() {
+  const a = S.atualizacao;
+  if (!a || !a.tem || S.atualizacaoDepois) return null;
+  return h("section", { class: "cartao", id: "atualizacao" },
+    h("h2", {}, "Versão " + a.versao + " disponível"),
+    a.notas.map((n) => h("p", {}, n)),
+    h("p", { class: "fraco" }, "O navegador baixa o arquivo. Abra-o e confirme a instalação: as suas notas e os seus cadastros continuam no aparelho."),
+    botao("Baixar a versão " + a.versao, () => abrirLink(a.apk), "principal"),
+    h("div", { style: "height:8px" }),
+    elo("Agora não", () => { S.atualizacaoDepois = true; desenha(); }));
+}
+async function procurarAtualizacao() {
+  try {
+    const a = await comEspera("Procurando versão nova", () => api("atualizacao"));
+    S.atualizacao = a; S.atualizacaoDepois = false;
+    if (a.tem) { ir("nota"); } else { recado("Você já está na versão mais recente"); }
+  } catch (e) { mostraErro(e); }
+}
+
 function avisoDemonstracao() {
   if (!S.estado || !S.estado.demonstracao) return null;
   return h("div", { class: "aviso neutro" },
@@ -299,6 +320,7 @@ async function telaNota() {
   const partes = [
     h("h1", {}, S.id ? "Corrigir nota" : "Nova nota"),
     avisoDemonstracao(),
+    avisoAtualizacao(),
     est.configurado ? null : h("div", {}, aviso("atencao", "Antes de emitir, cadastre " + est.falta.join(" e ") + "."), botao("Configurar agora", () => ir("empresa"))),
     est.configurado ? null : h("div", { style: "height:16px" }),
 
@@ -877,6 +899,7 @@ async function telaEmpresa() {
     erro,
     botao("Salvar", () => salvar(false), "principal"),
     h("p", { class: "fraco", style: "margin-top:16px;text-align:center" }, est.nome_programa + " " + est.versao),
+    est.demonstracao ? null : h("div", { style: "text-align:center" }, elo("Procurar versão nova", procurarAtualizacao)),
   ];
 }
 
@@ -921,5 +944,7 @@ for (const b of document.querySelectorAll("#abas button")) b.addEventListener("c
     await atualizaEstado();
     S.form = formVazio();
     ir(S.estado.empresa ? "nota" : "empresa");
+    // Sem esperar por isso para abrir: a consulta ao site roda por trás e, se houver versão nova, o aviso aparece.
+    api("atualizacao").then((a) => { if (a && a.tem) { S.atualizacao = a; if (!$("#folha") || $("#folha").hidden !== false) desenha(); } }).catch(() => {});
   } catch (e) { $("#pagina").replaceChildren(aviso("erro", "O aplicativo não conseguiu abrir os dados. " + e.message)); }
 })();

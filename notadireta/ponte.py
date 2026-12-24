@@ -20,7 +20,7 @@ import threading
 import traceback
 from decimal import Decimal
 
-from . import banco as B, certificado, consultas, dps, eventos, marca, presumido, remoto, sefin, simples, tabelas
+from . import atualizacao as canal, banco as B, certificado, consultas, dps, eventos, marca, presumido, remoto, sefin, simples, tabelas
 from .documentos import (
     decimal_br,
     formata_cep,
@@ -340,6 +340,10 @@ class Ponte:
             pass  # sem rede o aparelho esquece a chave do mesmo jeito; ela não serve a mais ninguém
         self.emissor.desvincular()
         return self.estado()
+
+    def atualizacao(self) -> dict:
+        """Há versão mais nova do aplicativo publicada? Na demonstração do navegador não se aplica."""
+        return dict(canal.SEM_NOVIDADE) if self.demonstracao else canal.consultar()
 
     def certificado_demonstracao(self) -> dict:
         """Só na demonstração: cria um certificado de mentira para experimentar o programa."""
@@ -767,7 +771,7 @@ _PUBLICOS = {
     "buscar_municipios", "buscar_servicos", "detalhes_servico", "buscar_cep", "buscar_cnpj",
     "clientes", "salvar_cliente", "apagar_cliente", "servicos", "salvar_servico", "apagar_servico",
     "conferir", "emitir", "salvar_rascunho", "resolver", "cancelar", "notas", "nota", "apagar_nota",
-    "arquivo_pdf", "arquivo_xml", "autoteste", "certificado_demonstracao",
+    "arquivo_pdf", "arquivo_xml", "autoteste", "certificado_demonstracao", "atualizacao",
     "definir_modo", "procuradora", "vincular", "desvincular",
 }
 

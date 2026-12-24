@@ -88,6 +88,13 @@ class Atende(BaseHTTPRequestHandler):
         if partes.path == "/api/__falha":  # só nesta ferramenta: programa a próxima resposta do governo simulado
             prepara.governo.falha = json.loads(corpo).get("falha")
             return self._envia(200, b'{"ok": true, "dado": null}', "application/json")
+        if partes.path == "/api/__versao":  # só nesta ferramenta: o que o site "publica" como versão mais recente
+            from notadireta import consultas, marca
+
+            publicado = json.loads(corpo)
+            consultas.INTERNET = True
+            consultas._json = lambda url: publicado if url == marca.ENDERECO_VERSAO else None
+            return self._envia(200, b'{"ok": true, "dado": null}', "application/json")
         resposta = ponte.chamar(partes.path[5:], corpo)
         self._envia(200, resposta.encode("utf-8"), "application/json; charset=utf-8")
 
