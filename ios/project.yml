@@ -1,0 +1,49 @@
+# Projeto do aplicativo de iPhone. O arquivo do Xcode não fica no repositório: é gerado por
+# `xcodegen generate` (no Mac ou no fluxo .github/workflows/ios.yml).
+name: NotaDireta
+options:
+  bundleIdPrefix: com.notadireta
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  NotaDireta:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Nota Direta
+        CFBundleShortVersionString: "0.3.7"
+        CFBundleVersion: "307"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        # Só para a conferência automática, que serve o programa na própria máquina de teste.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.notadireta.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+  NotaDiretaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: NotaDireta
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.notadireta.app.uitests
+        SWIFT_VERSION: "5.0"
+schemes:
+  NotaDireta:
+    build:
+      targets:
+        NotaDireta: all
+        NotaDiretaUITests: [test]
+    test:
+      targets: [NotaDiretaUITests]

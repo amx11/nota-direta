@@ -13,3 +13,12 @@ docs/oficial/novos/
 tests/amostras/
 # Site montado por ferramentas/publicar_web.py (vai para o ramo gh-pages)
 web/saida/
+
+# Projeto do Xcode e saídas do iPhone: gerados, não versionados
+ios/*.xcodeproj/
+ios/App/Info.plist
+ios/saida/
+ios/Payload/
+ios/fotos/
+ios/*.ipa
+ios/*.xcresult/
