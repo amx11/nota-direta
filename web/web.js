@@ -1,6 +1,9 @@
 // Versão do navegador: a tela é a mesma do aplicativo; o núcleo roda num Web Worker.
 "use strict";
 (function () {
+  // Em /app/ é a versão com conta (iPhone e computador): notas de verdade pelo serviço de emissão do site.
+  // Em qualquer outro endereço é a demonstração, com governo simulado.
+  const CONTA = location.pathname.startsWith("/app");
   const trabalhador = new Worker("trabalhador.js", { type: "module" });
   const pendentes = new Map();
   let sequencia = 0;
@@ -10,7 +13,7 @@
   const cortina = document.createElement("div");
   cortina.id = "carregando";
   cortina.style.cssText = "position:fixed;inset:0;z-index:50;background:#F4F6F5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:32px;font-family:Roboto,'Segoe UI',system-ui,sans-serif;color:#16211F";
-  cortina.innerHTML = "<strong style='font-size:20px;margin-bottom:8px'>Nota Direta</strong><span id='carregando-texto' style='color:#5C6B68'>Abrindo o programa no navegador</span><span style='color:#5C6B68;font-size:14px;margin-top:16px;max-width:320px'>Na primeira vez leva alguns segundos: o programa inteiro é baixado para rodar aqui, sem servidor.</span>";
+  cortina.innerHTML = "<strong style='font-size:20px;margin-bottom:8px'>Nota Direta</strong><span id='carregando-texto' style='color:#5C6B68'>Abrindo o programa no navegador</span><span style='color:#5C6B68;font-size:14px;margin-top:16px;max-width:320px'>" + (CONTA ? "Na primeira vez leva alguns segundos: o programa é baixado para rodar no seu aparelho." : "Na primeira vez leva alguns segundos: o programa inteiro é baixado para rodar aqui, sem servidor.") + "</span>";
   document.addEventListener("DOMContentLoaded", () => document.body.append(cortina));
 
   trabalhador.onmessage = (evento) => {
@@ -21,6 +24,52 @@
     else if (pendentes.has(m.id)) { const p = pendentes.get(m.id); pendentes.delete(m.id); p(m); }
   };
   trabalhador.onerror = (e) => avisaPronto.reject(new Error(e.message || "falha ao carregar"));
+
+  const dizNaCortina = (texto, elo) => {
+    const t = document.getElementById("carregando-texto") || cortina.querySelector("#carregando-texto");
+    if (!t) return;
+    t.textContent = texto;
+    if (elo) { const a = document.createElement("a"); a.href = elo[0]; a.textContent = elo[1]; a.style.cssText = "display:block;margin-top:16px;font-weight:700;color:#1F3FA6"; t.after(a); }
+  };
+
+  // Versão com conta: confere a sessão do site, escolhe a empresa e diz ao trabalhador onde ficam os dados dela.
+  async function abrirConta() {
+    for (const [nome, valor] of [["apple-mobile-web-app-capable", "yes"], ["mobile-web-app-capable", "yes"], ["apple-mobile-web-app-title", "Nota Direta"]]) {
+      const m = document.createElement("meta"); m.name = nome; m.content = valor; document.head.append(m);
+    }
+    for (const [rel, href] of [["manifest", "/app/manifest.webmanifest"], ["apple-touch-icon", "/img/icone-180.png"]]) {
+      const l = document.createElement("link"); l.rel = rel; l.href = href; document.head.append(l);
+    }
+    let r;
+    try { r = await fetch("/api/conta/eu", { credentials: "same-origin", headers: { Accept: "application/json" } }); }
+    catch (e) { dizNaCortina("Sem conexão com o site. Confira a internet e abra de novo."); throw e; }
+    if (r.status === 401) { location.replace("/entrar/?volta=/app/"); return new Promise(() => {}); }
+    if (!r.ok) { dizNaCortina("O site não respondeu como esperado. Tente de novo em instantes."); throw new Error("conta " + r.status); }
+    const eu = await r.json();
+    const ativas = eu.empresas.filter((e) => e.situacao === "ativa");
+    if (!ativas.length) {
+      dizNaCortina(eu.empresas.length ? "A sua empresa ainda não está liberada para emitir." : "Cadastre a sua empresa no painel para emitir por aqui.", ["/painel/", "Abrir o painel"]);
+      return new Promise(() => {});
+    }
+    let escolha = "";
+    try { escolha = localStorage.getItem("nd-empresa") || ""; } catch (e) { /* navegação privada: usa a primeira */ }
+    const empresa = ativas.find((e) => e.cnpj === escolha) || ativas[0];
+    window.ContaWeb = {
+      cnpj: empresa.cnpj_formatado, nome: empresa.nome, usuario: eu.usuario.nome, empresas: ativas.length,
+      // Código de ativação pedido ao site com a sessão de quem está logado: liga este navegador à empresa.
+      async codigo() {
+        const p = await fetch("/api/conta/empresas/" + empresa.cnpj + "/codigo", { method: "POST", credentials: "same-origin",
+          headers: { Accept: "application/json", "Content-Type": "application/json", "X-ND-Pedido": "1" }, body: "{}" });
+        const j = await p.json().catch(() => ({}));
+        if (!p.ok || !j.codigo) throw new Error(j.texto || "O site não liberou a ligação desta empresa.");
+        return j.codigo;
+      },
+    };
+    return { modo: "conta", api: location.origin + "/api", pasta: "/contas/" + empresa.cnpj };
+  }
+  (CONTA ? abrirConta() : Promise.resolve({ modo: "demonstracao" })).then(
+    (cfg) => trabalhador.postMessage({ acao: "iniciar", ...cfg }),
+    (e) => avisaPronto.reject(e));
 
   function pede(mensagem) {
     return pronto.then(() => new Promise((resolve) => { const id = String(++sequencia); pendentes.set(id, resolve); trabalhador.postMessage({ id, ...mensagem }); }));

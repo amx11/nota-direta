@@ -116,11 +116,14 @@ def _dinheiro(valor) -> Decimal | None:
 
 
 class Ponte:
-    def __init__(self, emissor: Emissor | None = None, demonstracao: bool = False):
+    def __init__(self, emissor: Emissor | None = None, demonstracao: bool = False, navegador: bool = False):
         self.emissor = emissor or Emissor(B.Banco())
         self.banco = self.emissor.banco
         # Demonstração (versão do navegador): o governo é simulado e a tela avisa em todo lugar.
         self.demonstracao = demonstracao
+        # Versão do navegador com conta (iPhone, computador): não há certificado no aparelho;
+        # a nota sai sempre pelo serviço de emissão (ver web/inicio_conta.py).
+        self.navegador = navegador
 
     # --- estado geral ---------------------------------------------------------------
     def _certificado(self) -> dict:
@@ -160,6 +163,7 @@ class Ponte:
             "versao": marca.VERSAO,
             "nome_programa": marca.NOME,
             "demonstracao": self.demonstracao,
+            "navegador": self.navegador,
             "configurado": not falta,
             "falta": falta,
             "ambiente": ambiente,
@@ -267,6 +271,8 @@ class Ponte:
         return {"linhas": linhas}
 
     def guardar_certificado(self, arquivo_b64: str, senha: str) -> dict:
+        if self.navegador:
+            raise ErroDeUso("No navegador a nota sai pelo serviço de emissão, sem certificado no aparelho. Para emitir com o seu certificado, use o aplicativo Android.")
         try:
             dados = base64.b64decode(arquivo_b64 or "", validate=False)
         except ValueError as e:
@@ -300,6 +306,8 @@ class Ponte:
         """Escolhe entre emitir com o certificado do aparelho ou por procuração."""
         if modo not in ("certificado", "procuracao"):
             raise ErroDeUso("Modo de emissão inválido.")
+        if self.navegador and modo == "certificado":
+            raise ErroDeUso("No navegador a nota sai pelo serviço de emissão, sem certificado no aparelho. Para emitir com o seu certificado, use o aplicativo Android.")
         if servidor is not None:
             servidor = servidor.strip()
             if servidor:
@@ -343,7 +351,7 @@ class Ponte:
 
     def atualizacao(self) -> dict:
         """Há versão mais nova do aplicativo publicada? Na demonstração do navegador não se aplica."""
-        return dict(canal.SEM_NOVIDADE) if self.demonstracao else canal.consultar()
+        return dict(canal.SEM_NOVIDADE) if (self.demonstracao or self.navegador) else canal.consultar()
 
     def certificado_demonstracao(self) -> dict:
         """Só na demonstração: cria um certificado de mentira para experimentar o programa."""
@@ -789,7 +797,7 @@ _PUBLICOS = {
 }
 
 
-def iniciar(pasta_dados: str | None = None, emissor: Emissor | None = None, demonstracao: bool = False) -> None:
+def iniciar(pasta_dados: str | None = None, emissor: Emissor | None = None, demonstracao: bool = False, navegador: bool = False) -> None:
     """Prepara a ponte. No Android, liga a proteção do certificado ao cofre do aparelho."""
     global _ponte
     with _trava:
@@ -797,7 +805,7 @@ def iniciar(pasta_dados: str | None = None, emissor: Emissor | None = None, demo
             os.environ["NOTADIRETA_DADOS"] = pasta_dados
         if emissor is None:
             _ligar_cofre_android()
-        _ponte = Ponte(emissor, demonstracao)
+        _ponte = Ponte(emissor, demonstracao, navegador)
 
 
 def _ligar_cofre_android() -> None:

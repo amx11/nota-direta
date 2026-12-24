@@ -822,7 +822,9 @@ async function telaEmpresa() {
           h("div", { class: "botoes" }, botao("Passar para produção", () => { fecharFolha(); salvar(true); }, "principal"), botao("Continuar em teste", fecharFolha)))]);
         return;
       }
-      await atualizaEstado(); recado("Dados salvos"); desenha();
+      await atualizaEstado(); recado("Dados salvos");
+      if (S.estado.navegador && !S.estado.vinculo && window.ContaWeb) { await ligarConta(); return; }
+      desenha();
     } catch (e) { erro.replaceChildren(aviso("erro", e.message)); erro.scrollIntoView({ block: "center" }); }
   };
   const tipoAviso = { ok: "certo", vence: "atencao", vencido: "erro", falta: "atencao" }[c.situacao];
@@ -837,6 +839,13 @@ async function telaEmpresa() {
       h("button", { type: "button", role: "tab", "aria-selected": String(est.modo === k), onclick: () => trocaModo(k) }, nome)));
   const quem = h("div", {}), testeVinculo = h("div", {});
   let codigo = "";
+  // No navegador a pessoa já está dentro da conta do site: o código de ativação é pedido por ela, sem digitar nada.
+  const ligarConta = async () => {
+    try {
+      await comEspera("Ligando a empresa à sua conta", async () => { const cod = await window.ContaWeb.codigo(); await api("vincular", { codigo: cod }); });
+      recado("Empresa ligada à conta"); await redesenha();
+    } catch (e) { mostraErro(e); }
+  };
   if (procuracao && !v) {
     api("procuradora").then(
       (p) => quem.replaceChildren(aviso("neutro", "Empresa procuradora\n" + p.nome + "\nCNPJ " + p.documento),
@@ -860,15 +869,16 @@ async function telaEmpresa() {
       h("li", {}, "Abra o Portal de Serviços da Receita e entre com a conta gov.br."),
       h("li", {}, "Em Nova Autorização, informe o CNPJ da procuradora e o prazo de validade."),
       h("li", {}, "Marque o serviço da NFS-e, confirme e assine."),
-      h("li", {}, "Volte aqui, com os dados da empresa já salvos, e digite o código de ativação.")),
+      h("li", {}, est.navegador ? "Volte aqui e salve os dados da empresa: a ligação com a sua conta é feita na hora." : "Volte aqui, com os dados da empresa já salvos, e digite o código de ativação.")),
     botao("Abrir o Portal de Serviços da Receita", () => abrirLink("https://servicos.receitafederal.gov.br/")),
     h("div", { style: "height:12px" }),
     est.demonstracao ? aviso("atencao", "Na demonstração o vínculo é simulado. Use o código DEMONSTRA.") : null,
-    campo("Código de ativação", entrada("", (x) => { codigo = x; }, { placeholder: "XXXXX-XXXXX", autocapitalize: "characters", autocomplete: "off" })),
-    botao("Vincular", async () => {
-      try { await comEspera("Vinculando o aparelho", () => api("vincular", { codigo })); recado("Aparelho vinculado"); await redesenha(); }
-      catch (e) { mostraErro(e); }
-    }, "principal"),
+    est.navegador ? null : campo("Código de ativação", entrada("", (x) => { codigo = x; }, { placeholder: "XXXXX-XXXXX", autocapitalize: "characters", autocomplete: "off" })),
+    est.navegador ? (est.empresa ? botao("Ligar à minha conta", ligarConta, "principal") : h("p", { class: "fraco" }, "Salve os dados da empresa abaixo para ligar à sua conta."))
+      : botao("Vincular", async () => {
+        try { await comEspera("Vinculando o aparelho", () => api("vincular", { codigo })); recado("Aparelho vinculado"); await redesenha(); }
+        catch (e) { mostraErro(e); }
+      }, "principal"),
   ];
   return [
     h("h1", {}, "Minha empresa"),
@@ -876,7 +886,7 @@ async function telaEmpresa() {
     avisoDemonstracao(),
     h("section", { class: "cartao" },
       h("h2", {}, est.servidor ? "Como a nota é assinada" : "Certificado digital"),
-      est.servidor ? abasModo : null,
+      est.servidor && !est.navegador ? abasModo : null,
       blocoVinculo,
       procuracao ? null : h("div", {},
       aviso(tipoAviso, c.tem ? c.titular + "\n" + c.tipo + " " + c.documento + "\nVálido até " + c.valido_ate + "." + (c.texto ? "\n" + c.texto : "") : c.texto + " Sem ele o governo não aceita a nota."),
@@ -935,7 +945,8 @@ async function telaEmpresa() {
     erro,
     botao("Salvar", () => salvar(false), "principal"),
     h("p", { class: "fraco", style: "margin-top:16px;text-align:center" }, est.nome_programa + " " + est.versao),
-    est.demonstracao ? null : h("div", { style: "text-align:center" }, elo("Procurar versão nova", procurarAtualizacao)),
+    est.demonstracao || est.navegador ? null : h("div", { style: "text-align:center" }, elo("Procurar versão nova", procurarAtualizacao)),
+    est.navegador && window.ContaWeb ? h("p", { class: "fraco", style: "text-align:center" }, "Conta de " + window.ContaWeb.usuario + ". ", elo("Abrir o painel da conta", () => { window.location.href = "/painel/"; })) : null,
   ];
 }
 
@@ -979,6 +990,7 @@ for (const b of document.querySelectorAll("#abas button")) b.addEventListener("c
   try {
     await atualizaEstado();
     S.form = formVazio();
+    if (window.ContaWeb && !S.estado.empresa) { S.empresaPendente = { documento: window.ContaWeb.cnpj, nome: window.ContaWeb.nome }; S.buscarCnpjAoAbrir = true; }
     ir(S.estado.empresa ? "nota" : "empresa");
     // Sem esperar por isso para abrir: a consulta ao site roda por trás e, se houver versão nova, o aviso aparece.
     api("atualizacao").then((a) => { if (a && a.tem) { S.atualizacao = a; if (!$("#folha") || $("#folha").hidden !== false) desenha(); } }).catch(() => {});

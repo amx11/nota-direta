@@ -179,6 +179,17 @@ button.elo { border: 0; background: none; color: var(--anil); min-height: 44px; 
 @media (prefers-reduced-motion: reduce) { body::before, .carimbo { animation: none; } #ocupado span::after { animation: none; content: "..."; } }
 
 /* tela larga (computador, tablet deitado): menu de vidro na lateral, conteúdo em coluna */
+/* iPhone aberto pela tela de início (tela cheia): o topo desce abaixo do entalhe e a barra de abas
+   sobe acima do indicador de início. No Android e no computador essas margens valem zero. */
+@supports (padding: env(safe-area-inset-bottom)) {
+  :root { --base: env(safe-area-inset-bottom, 0px); --alto: env(safe-area-inset-top, 0px); }
+  #topo { height: calc(var(--topo) + var(--alto)); padding-top: var(--alto); }
+  #pagina { top: calc(var(--topo) + var(--alto)); bottom: calc(var(--abas) + var(--base)); }
+  #abas { height: calc(var(--abas) + var(--base)); padding-bottom: var(--base); }
+  #barra { bottom: calc(var(--abas) + var(--base) + 10px); }
+  #recado { bottom: calc(var(--abas) + var(--base) + 16px); }
+}
+
 @media (min-width: 900px) {
   :root { --lateral: 228px; --margem: 32px; }
   #abas { inset: 0 auto 0 0; width: var(--lateral); height: auto; flex-direction: column; justify-content: flex-start; gap: 4px; border-top: 0; border-right: 1px solid rgba(15, 31, 51, .08); padding: 84px 12px 0; }
