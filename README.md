@@ -1,3 +1,5 @@
+<img src="docs/marca/logo.png" alt="Nota Direta" height="96">
+
 # Nota Direta
 
 Aplicativo Android para emitir nota fiscal de serviço (NFS-e) de MEI, de empresas

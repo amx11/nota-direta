@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
         dados.mkdirs();
         ponte = Python.getInstance().getModule("notadireta.ponte");
         ponte.callAttr("iniciar", dados.getAbsolutePath());
+        App.partidaConcluida();   // o Python respondeu: a partida terminou bem
         tela.loadUrl(TELA);
     }
 

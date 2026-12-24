@@ -33,7 +33,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* barras foscas */
 #topo, #abas { background: rgba(255, 255, 255, .58); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
 #topo { position: fixed; inset: 0 0 auto 0; height: var(--topo); padding: 0 var(--margem); color: var(--tinta); border-bottom: 1px solid rgba(15, 31, 51, .08); display: flex; align-items: center; justify-content: space-between; z-index: 5; }
-#topo-titulo, #abas::before { font-size: 20px; font-weight: 800; letter-spacing: .01em; }
+#topo-titulo, #abas::before { font-size: 20px; font-weight: 800; letter-spacing: .01em; background: url("marca.svg") left center / 30px 30px no-repeat; padding-left: 38px; line-height: 30px; }
 #selo { font-size: 11px; font-weight: 700; padding: 4px 10px 3px; border-radius: 999px; background: rgba(255, 255, 255, .7); border: 1px solid rgba(15, 31, 51, .10); }
 #selo.teste { color: var(--ambar); } #selo.producao { color: var(--verde); }
 

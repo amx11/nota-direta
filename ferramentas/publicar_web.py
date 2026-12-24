@@ -31,7 +31,7 @@ def montar(saida: Path) -> None:
         if antigo.name == ".git":
             continue  # a pasta pode ser a cópia de trabalho do ramo gh-pages
         shutil.rmtree(antigo) if antigo.is_dir() else antigo.unlink()
-    for nome in ("app.css", "app.js", "Archivo.ttf", "Archivo-OFL.txt"):
+    for nome in ("app.css", "app.js", "marca.svg", "Archivo.ttf", "Archivo-OFL.txt"):
         shutil.copy2(TELA / nome, saida / nome)
     for nome in ("web.js", "trabalhador.js"):
         shutil.copy2(WEB / nome, saida / nome)
@@ -63,7 +63,7 @@ def carimba(saida: Path) -> None:
     """
     import hashlib
 
-    nomes = ("app.css", "app.js", "web.js", "trabalhador.js", "nucleo.zip", "Archivo.ttf")
+    nomes = ("app.css", "app.js", "web.js", "trabalhador.js", "nucleo.zip", "Archivo.ttf", "marca.svg", "icone.png")
     resumo = hashlib.sha256()
     for nome in nomes:
         resumo.update((saida / nome).read_bytes())
@@ -85,12 +85,13 @@ def carimba(saida: Path) -> None:
     )
     troca("index.html", [
         ('href="app.css"', f'href="app.css?v={carimbo}"'),
+        ("<title>", f'<link rel="icon" type="image/png" href="icone.png?v={carimbo}">\n<title>'),
         ('<script src="web.js"></script>', confere + f'<script src="web.js?v={carimbo}"></script>'),
         ('<script src="app.js"></script>', f'<script src="app.js?v={carimbo}"></script>'),
     ])
     troca("web.js", [('"trabalhador.js"', f'"trabalhador.js?v={carimbo}"')])
     troca("trabalhador.js", [('fetch("nucleo.zip")', f'fetch("nucleo.zip?v={carimbo}")')])
-    troca("app.css", [('url("Archivo.ttf")', f'url("Archivo.ttf?v={carimbo}")')])
+    troca("app.css", [('url("Archivo.ttf")', f'url("Archivo.ttf?v={carimbo}")'), ('url("marca.svg")', f'url("marca.svg?v={carimbo}")')])
     (saida / "versao.txt").write_text(carimbo + "\n", encoding="utf-8")
 
 
