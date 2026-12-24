@@ -101,8 +101,7 @@ def test_pela_tela_do_cadastro_a_nota(emissor, governo):
     cliente = {"documento": "11.444.777/0001-61", "nome": "Cliente S.A.",
                "endereco": {"cep": "90010000", "logradouro": "Rua A", "numero": "1", "bairro": "Centro", "municipio": "4314902"}}
     form = {"sem_cliente": False, "cliente": cliente, "servico": {"codigo": "170101", "descricao": "Consultoria em gestão"},
-            "valor": "1.000,00", "ret_irrf": "15,00", "pis_cofins_retidos": True,
-            "data": "2026-12-15"}   # PIS e COFINS só existem até 2026: a data fica fixa (ver tests/test_reforma.py)
+            "valor": "1.000,00", "ret_irrf": "15,00", "pis_cofins_retidos": True}
     r = _chama("conferir", nota=form)["dado"]
     assert r["pode_emitir"], r
     assert "R$ 163,30" in r["tributos"][0] and "16,33 %" in r["tributos"][0]      # 5 + 0,65 + 3 + 4,8 + 2,88
@@ -164,8 +163,7 @@ def test_lucro_real_pela_tela_do_cadastro_a_nota(emissor, governo):
     cliente = {"documento": "11.444.777/0001-61", "nome": "Cliente S.A.",
                "endereco": {"cep": "90010000", "logradouro": "Rua A", "numero": "1", "bairro": "Centro", "municipio": "4314902"}}
     form = {"sem_cliente": False, "cliente": cliente, "servico": {"codigo": "170101", "descricao": "Consultoria em gestão"},
-            "valor": "1.000,00", "ret_irrf": "15,00", "pis_cofins_retidos": True,
-            "data": "2026-12-15"}   # PIS e COFINS só existem até 2026: a data fica fixa (ver tests/test_reforma.py)
+            "valor": "1.000,00", "ret_irrf": "15,00", "pis_cofins_retidos": True}
     r = _chama("conferir", nota=form)["dado"]
     assert r["pode_emitir"], r
     assert "Lucro real" in r["tributos"][0] and "R$ 142,50" in r["tributos"][0] and "14,25 %" in r["tributos"][0]   # 5 + 1,65 + 7,60

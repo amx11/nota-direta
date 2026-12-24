@@ -109,8 +109,7 @@ def test_buscas(ponte):
 def test_conferir_mostra_resumo_e_pendencias(ponte):
     vazio = chama("conferir", nota={})
     assert vazio["problemas"] == [] and not vazio["pode_emitir"]  # sem cobrança antes de começar
-    # Data fixa em 2026: o limite do MEI muda em 2027 (ver tests/test_reforma.py).
-    r = chama("conferir", nota={**FORM, "data": "2026-12-15"})
+    r = chama("conferir", nota=FORM)
     assert r["pode_emitir"] and r["valor"] == "R$ 60,00" and r["problemas"] == [] and r["liquido"] == ""
     assert "MEI não destaca imposto" in r["tributos"][0] and "R$ 81.000,00" in r["tributos"][1]
     assert r["classificacao"] == {"nbs": "126021000", "ind_op": "030101", "cclass": "000001"}
@@ -119,7 +118,7 @@ def test_conferir_mostra_resumo_e_pendencias(ponte):
     assert not r["pode_emitir"] and "E0239" in r["motivo_endereco"]
     assert any("Identifique o cliente" in p["texto"] for p in r["problemas"])
     # passar do limite do MEI avisa
-    r = chama("conferir", nota={**FORM, "valor": "90.000,00", "data": "2026-12-15"})
+    r = chama("conferir", nota={**FORM, "valor": "90.000,00"})
     assert "limite do MEI" in r["alerta"]
 
 

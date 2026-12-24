@@ -20,7 +20,7 @@ import threading
 import traceback
 from decimal import Decimal
 
-from . import atualizacao as canal, banco as B, certificado, consultas, dps, eventos, marca, presumido, real, reforma, remoto, sefin, simples, tabelas
+from . import atualizacao as canal, banco as B, certificado, consultas, dps, eventos, marca, presumido, real, remoto, sefin, simples, tabelas
 from .documentos import (
     decimal_br,
     formata_cep,
@@ -34,6 +34,7 @@ from .documentos import (
 )
 from .emissao import Emissor, Resultado, dicas_para, sugestao_fiscal
 
+LIMITE_MEI_PADRAO = Decimal("81000.00")  # LC 123/2006, art. 18-A, § 1º
 
 
 def _numero(valor: Decimal | None) -> str:
@@ -188,7 +189,6 @@ class Ponte:
             "total_mes": formata_moeda(self.banco.total_do_mes(ambiente, hoje.year, hoje.month)),
             "total_ano": formata_moeda(self.banco.total_do_ano(ambiente, hoje.year)),
             "hoje": hoje.isoformat(),
-            "fim_pis_cofins": reforma.FIM_PIS_COFINS.isoformat(),
             "motivos_cancelamento": [{"codigo": k, "nome": v} for k, v in eventos.MOTIVOS_CANCELAMENTO.items()],
         }
 
@@ -497,8 +497,6 @@ class Ponte:
             nota.competencia = dt.date.fromisoformat(str(f.get("data") or ""))
         except ValueError:
             nota.competencia = dt.date.today()
-        if not reforma.tem_pis_cofins(nota.competencia):
-            t.pis_cofins_retidos = False   # a tela esconde a opção; marca antiga do formulário não vale
         return nota
 
     def _formulario(self, nota: dps.Nota) -> dict:
@@ -542,12 +540,10 @@ class Ponte:
         detalhe = []
         linhas = []
         alerta = ""
-        por_fora = None   # CBS e IBS estimados, somados ao preço (de 2027 em diante)
-        competencia = n.competencia or dt.date.today()
         if em.regime == dps.MEI:
             ano = (n.competencia or dt.date.today()).year
             feito = self.banco.total_do_ano(n.ambiente, ano)
-            limite = Decimal(str(self.banco.ler("limite_mei", reforma.limite_mei(ano))))
+            limite = Decimal(str(self.banco.ler("limite_mei", LIMITE_MEI_PADRAO)))
             linhas.append("MEI não destaca imposto na nota: o que você paga é o DAS mensal, de valor fixo.")
             linhas.append(f"Emitido por aqui em {ano}: {formata_moeda(feito)} de {formata_moeda(limite)} do limite anual do MEI.")
             if feito + valor > limite:
@@ -572,54 +568,22 @@ class Ponte:
             if n.trib.retencao_iss == "2" and pronta.trib.aliquota_iss is not None:
                 iss_retido = ((valor - desconto) * pronta.trib.aliquota_iss / 100).quantize(Decimal("0.01"))
                 linhas.append(f"ISS retido pelo cliente ({formata_percentual(pronta.trib.aliquota_iss)}): {formata_moeda(iss_retido)}.")
-            if reforma.cobrado_por_fora(competencia):
-                linhas.append(
-                    "No Simples, a CBS e o IBS vão dentro do DAS. Quem optou por pagá-los fora do DAS "
-                    "(modelo híbrido) ainda não é atendido por esta versão."
-                )
         elif em.regime in dps.FORA_DO_SIMPLES:
             tr = pronta.trib
             base = max(valor - desconto, Decimal("0"))
             iss = (em.aliq_iss or Decimal("0")) if tr.trib_issqn == "1" else Decimal("0")
-            antigos = reforma.tem_pis_cofins(competencia)   # PIS e COFINS: só até dezembro de 2026
-            pis, cofins = (tr.aliq_pis or Decimal("0"), tr.aliq_cofins or Decimal("0")) if antigos else (Decimal("0"), Decimal("0"))
-            partes = (("ISS", iss),) + ((("PIS", pis), ("COFINS", cofins)) if antigos else ())
+            pis, cofins = tr.aliq_pis or Decimal("0"), tr.aliq_cofins or Decimal("0")
+            partes = (("ISS", iss), ("PIS", pis), ("COFINS", cofins))
             if em.regime != dps.REAL:   # no lucro real, IRPJ e CSLL incidem sobre o lucro do período, não sobre a nota
                 partes += (("IRPJ", presumido.IRPJ), ("CSLL", presumido.CSLL))
             total = sum((a for _, a in partes), Decimal("0"))
             detalhe = [{"nome": nome, "perc": formata_percentual(a), "valor": formata_moeda(base * a / 100)} for nome, a in partes]
-            fora = reforma.cobrado_por_fora(competencia)
-            governo = "" if fora else " O IBS e a CBS são calculados pelo governo."
-            dentro = " dentro do preço" if fora else ""
             if em.regime == dps.REAL:
-                linhas.append(f"Lucro real: cerca de {formata_moeda(base * total / 100)} de tributos{dentro or ' sobre esta nota'} ({formata_percentual(total)} do valor).")
-                linhas.append("O IRPJ e a CSLL não entram aqui: no lucro real incidem sobre o lucro do período." + governo)
+                linhas.append(f"Lucro real: cerca de {formata_moeda(base * total / 100)} de tributos sobre esta nota ({formata_percentual(total)} do valor).")
+                linhas.append("O IRPJ e a CSLL não entram aqui: no lucro real incidem sobre o lucro do período. O IBS e a CBS são calculados pelo governo.")
             else:
-                linhas.append(f"Lucro presumido: cerca de {formata_moeda(base * total / 100)} de tributos{dentro} ({formata_percentual(total)} do valor).")
-                linhas.append("Estimativa básica, sem o adicional de 10% do IRPJ." + governo)
-            if fora:
-                linhas.append("O PIS e a COFINS deixaram de existir em 01/01/2027 e não entram mais na nota.")
-                por_fora = reforma.estimativa(competencia, valor, desconto, (base * iss / 100).quantize(Decimal("0.01")), tr.cclass)
-                if por_fora is not None:
-                    a = por_fora.aliquotas
-                    detalhe += [
-                        {"nome": "CBS", "perc": formata_percentual(a.cbs), "valor": formata_moeda(por_fora.cbs)},
-                        {"nome": "IBS", "perc": formata_percentual(a.ibs), "valor": formata_moeda(por_fora.ibs)},
-                    ]
-                    linhas.append(
-                        f"A CBS e o IBS são cobrados por fora: cerca de {formata_moeda(por_fora.total)} somados ao preço "
-                        f"({formata_percentual(a.cbs + a.ibs)} sobre o valor do serviço menos o ISS). O valor exato é calculado pelo governo na emissão."
-                    )
-                elif reforma.aliquotas(competencia) is None:
-                    linhas.append(
-                        f"A CBS e o IBS são cobrados por fora do preço, mas as alíquotas de {competencia.year} ainda não estão neste programa: "
-                        "o valor é calculado pelo governo na emissão."
-                    )
-                else:
-                    linhas.append(
-                        f"Este serviço tem regra própria de CBS e IBS (classificação {tr.cclass}): "
-                        "o valor é calculado pelo governo na emissão e somado ao preço."
-                    )
+                linhas.append(f"Lucro presumido: cerca de {formata_moeda(base * total / 100)} de tributos ({formata_percentual(total)} do valor).")
+                linhas.append("Estimativa básica, sem o adicional de 10% do IRPJ. O IBS e a CBS são calculados pelo governo.")
             if tr.retencao_iss == "2":
                 iss_retido = (base * iss / 100).quantize(Decimal("0.01"))
                 linhas.append(f"ISS retido pelo cliente ({formata_percentual(iss)}): {formata_moeda(iss_retido)}.")
@@ -627,7 +591,6 @@ class Ponte:
                 pc_retido = (base * (pis + cofins) / 100).quantize(Decimal("0.01"))
                 linhas.append(f"PIS e COFINS retidos pelo cliente ({formata_percentual(pis + cofins)}): {formata_moeda(pc_retido)}.")
         mostra_liquido = bool(desconto or retido or iss_retido or pc_retido)
-        liquido = valor - desconto - retido - iss_retido - pc_retido
         estado = self.estado()
         comecou = bool(n.servico.codigo or valor or n.servico.descricao or n.tomador.documento)
         return {
@@ -635,9 +598,7 @@ class Ponte:
             "tributos": linhas,
             "alerta": alerta,
             "detalhe": detalhe,
-            "liquido": formata_moeda(liquido) if mostra_liquido else "",
-            # Total da nota com os tributos por fora: vTotNF = vLiq + vCBS + vIBSTot (Anexo I, de 2027 em diante).
-            "total_cliente": formata_moeda(liquido + por_fora.total) if por_fora is not None else "",
+            "liquido": formata_moeda(valor - desconto - retido - iss_retido - pc_retido) if mostra_liquido else "",
             "problemas": [{"campo": p.campo, "texto": p.texto} for p in impeditivos] if comecou else [],
             "avisos": [p.texto for p in problemas if p.aviso],
             "motivo_endereco": dps.exige_tomador_com_endereco(pronta),
