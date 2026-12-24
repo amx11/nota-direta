@@ -18,15 +18,14 @@ final class NotaDiretaUITests: XCTestCase {
         app.launch()
 
         // A primeira abertura carrega o núcleo inteiro e, no simulador, isso é lento. Enquanto carrega,
-        // a tela demora a responder às consultas do teste; por isso ele espera parado e consulta pouco.
-        sleep(20)
-        foto("0-abrindo")
-        let empresa = app.webViews.staticTexts["Minha empresa"].firstMatch
-        var abriu = false
-        for _ in 0..<16 {
-            sleep(30)
-            if empresa.exists { abriu = true; break }
+        // a tela não responde às consultas do teste; por isso ele só fotografa, a cada 45 s, e
+        // consulta a tela uma única vez, no fim.
+        for i in 0..<8 {
+            sleep(45)
+            foto("0-abrindo-\(i)")
         }
+        let empresa = app.webViews.staticTexts["Minha empresa"].firstMatch
+        let abriu = empresa.waitForExistence(timeout: 60)
         foto("1-minha-empresa")
         XCTAssertTrue(abriu, "O programa não abriu dentro do aplicativo.")
         XCTAssertTrue(app.webViews.buttons["Cadastrar certificado"].firstMatch.waitForExistence(timeout: 20), "Falta a opção de cadastrar o certificado, que o Android tem.")

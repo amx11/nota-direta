@@ -36,17 +36,21 @@ const pronto = (async () => {
     py.FS.mkdirTree(cfg.pasta);
     py.FS.mount(py.FS.filesystems.IDBFS, {}, cfg.pasta);
     const sincroniza = (ler) => new Promise((resolve, reject) => py.FS.syncfs(ler, (e) => (e ? reject(e) : resolve())));
+    postMessage({ tipo: "andamento", texto: "Lendo os dados guardados" });
     await sincroniza(true);
     gravar = () => sincroniza(false);
     py.globals.set("ENDERECO_DO_SERVICO", cfg.api);
     py.globals.set("PASTA_DOS_DADOS", cfg.pasta);
   }
+  postMessage({ tipo: "andamento", texto: "Instalando os componentes" });
   await py.runPythonAsync(`
 import sys
 sys.path.insert(0, "/nucleo")
 import micropip
 await micropip.install(["reportlab==4.2.5", "chardet", "xmlschema==3.4.3", "elementpath==4.6.0"], deps=False)
-` + (modo === "ios" ? `
+`);
+  postMessage({ tipo: "andamento", texto: "Ligando o programa" });
+  await py.runPythonAsync((modo === "ios" ? `
 import inicio_ios
 inicio_ios.iniciar(PASTA_DOS_DADOS)
 ` : modo === "conta" ? `
@@ -58,6 +62,7 @@ inicio_web.iniciar()
 `) + `
 from notadireta import ponte
 `);
+  postMessage({ tipo: "andamento", texto: "Guardando os dados" });
   await gravar();
   return py;
 })();

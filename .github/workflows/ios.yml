@@ -36,10 +36,9 @@ jobs:
       - name: Andamento anotado pelo aplicativo
         if: always()
         run: |
-          for aparelho in $(xcrun simctl list devices | grep -E "\(Booted\)" | grep -oE "[0-9A-F-]{36}"); do
-            pasta=$(xcrun simctl get_app_container "$aparelho" com.notadireta.app data 2>/dev/null) || continue
-            echo "--- diário do aplicativo"; cat "$pasta/Documents/diario.txt" 2>/dev/null || echo "(o aplicativo não anotou nada)"
-          done
+          # O simulador usado pelo teste é uma cópia que é desligada no fim: o arquivo é procurado no disco.
+          find ~/Library/Developer -name diario.txt -print -exec cat {} \; 2>/dev/null || true
+          find ~/Library/Developer -name diario.txt 2>/dev/null | grep -q . || echo "(o aplicativo não anotou nada)"
       - name: Tirar as fotos do resultado
         if: always()
         run: cd ios && (xcrun xcresulttool export attachments --path Resultado.xcresult --output-path fotos && ls fotos | grep -c png) || echo "sem fotos"
