@@ -306,7 +306,7 @@ async function telaNota() {
   if (S.resultado) return telaResultado();
   const f = S.form, est = S.estado;
   const simples = est.empresa && est.empresa.regime === "SIMPLES";
-  const fora = est.empresa && est.empresa.regime === "NORMAL";
+  const fora = est.empresa && (est.empresa.regime === "NORMAL" || est.empresa.regime === "REAL");
   const [nomeCli, detCli] = textoCliente();
   if (f.servico.codigo && (!S.servicoDet || S.servicoDet.codigo !== f.servico.codigo)) {
     try { S.servicoDet = await api("detalhes_servico", { codigo: f.servico.codigo }); } catch (e) { S.servicoDet = null; }
@@ -756,13 +756,33 @@ async function telaEmpresa() {
     campo("Receita bruta dos últimos 12 meses (R$)", entradaDinheiro(d.rbt12, (v) => { d.rbt12 = v; simula(); })),
     campo("Folha de salários dos últimos 12 meses (R$)", entradaDinheiro(d.folha12, (v) => { d.folha12 = v; simula(); })),
     simplesTxt);
-  const blocoPresumido = h("section", { class: "cartao", hidden: d.regime !== "NORMAL" },
-    h("h2", {}, "Alíquotas do lucro presumido"),
-    h("p", { class: "fraco" }, "Entram na estimativa de tributos que vai em cada nota. O ISS é o da sua cidade para o seu serviço, de 2% a 5%. PIS e COFINS já vêm com o padrão do lucro presumido; no lucro real, use 1,65 e 7,60."),
+  // Fora do Simples (lucro presumido ou lucro real): as alíquotas da empresa. O padrão de PIS e COFINS muda com o regime.
+  const PADRAO_FORA = { NORMAL: ["0,65", "3,00"], REAL: ["1,65", "7,60"] };
+  const foraDoSimples = () => d.regime === "NORMAL" || d.regime === "REAL";
+  const tituloAliq = h("h2", {}), textoAliq = h("p", { class: "fraco" });
+  const escreveAliq = () => {
+    tituloAliq.textContent = d.regime === "REAL" ? "Alíquotas do lucro real" : "Alíquotas do lucro presumido";
+    textoAliq.textContent = "Entram na estimativa de tributos que vai em cada nota. O ISS é o da sua cidade para o seu serviço, de 2% a 5%. " + (d.regime === "REAL"
+      ? "PIS e COFINS já vêm com o padrão do regime não cumulativo (1,65 e 7,60); se a sua atividade continua no cumulativo, use 0,65 e 3,00. O IRPJ e a CSLL não entram na nota: incidem sobre o lucro do período."
+      : "PIS e COFINS já vêm com o padrão do lucro presumido (0,65 e 3,00).");
+  };
+  escreveAliq();
+  const blocoPresumido = h("section", { class: "cartao", hidden: !foraDoSimples() },
+    tituloAliq,
+    textoAliq,
     h("div", { class: "linha" },
       campo("ISS (%)", entrada(d.aliq_iss, (v) => { d.aliq_iss = v; }, { inputmode: "decimal", placeholder: "0,00" })),
-      campo("PIS (%)", entrada(d.aliq_pis, (v) => { d.aliq_pis = v; }, { inputmode: "decimal", placeholder: "0,65" })),
-      campo("COFINS (%)", entrada(d.aliq_cofins, (v) => { d.aliq_cofins = v; }, { inputmode: "decimal", placeholder: "3,00" }))));
+      campo("PIS (%)", entrada(d.aliq_pis, (v) => { d.aliq_pis = v; }, { inputmode: "decimal", placeholder: "0,65", id: "aliq-pis" })),
+      campo("COFINS (%)", entrada(d.aliq_cofins, (v) => { d.aliq_cofins = v; }, { inputmode: "decimal", placeholder: "3,00", id: "aliq-cofins" }))));
+  // Trocar entre presumido e real troca o padrão de PIS e COFINS, a não ser que a pessoa já tenha digitado outro valor.
+  const aoTrocarRegime = (antes) => {
+    const era = PADRAO_FORA[antes], fica = PADRAO_FORA[d.regime];
+    if (fica && (!era || (d.aliq_pis === era[0] && d.aliq_cofins === era[1]) || !d.aliq_pis)) {
+      [d.aliq_pis, d.aliq_cofins] = fica;
+      blocoPresumido.querySelector("#aliq-pis").value = fica[0]; blocoPresumido.querySelector("#aliq-cofins").value = fica[1];
+    }
+    escreveAliq();
+  };
   let relogio = 0;
   const simula = () => { clearTimeout(relogio); relogio = setTimeout(async () => {
     const r = await api("simular_simples", { rbt12: d.rbt12, folha12: d.folha12 }).catch(() => ({ linhas: [] }));
@@ -775,7 +795,7 @@ async function telaEmpresa() {
     if (!e) { situacao.textContent = "Não foi possível buscar agora. Preencha à mão."; return; }
     S.empresaPendente = { ...d, nome: e.nome, email: d.email || e.email, fone: d.fone || e.fone,
       municipio: e.endereco ? e.endereco.municipio : d.municipio, cidade: e.endereco ? e.endereco.cidade : d.cidade,
-      regime: e.mei ? "MEI" : (e.simples ? "SIMPLES" : (e.mei === false && e.simples === false ? "NORMAL" : d.regime)) };
+      regime: e.mei ? "MEI" : (e.simples ? "SIMPLES" : (e.mei === false && e.simples === false ? (d.regime === "REAL" ? "REAL" : "NORMAL") : d.regime)) };
     await desenha();
     recado(e.mei ? "O cadastro indica MEI" : e.simples ? "O cadastro indica Simples Nacional" : "Dados preenchidos");
   };
@@ -862,10 +882,11 @@ async function telaEmpresa() {
       campo("CNPJ", entradaDocumento(d.documento, (v) => { d.documento = v; }, true)),
       botao("Buscar dados do CNPJ", buscaCnpj), situacao,
       campo("Nome ou razão social", entrada(d.nome, (v) => { d.nome = v; })),
-      campo("Regime", h("select", { onchange: (e) => { d.regime = e.target.value; blocoSimples.hidden = d.regime !== "SIMPLES"; blocoPresumido.hidden = d.regime !== "NORMAL"; if (d.regime === "SIMPLES") simula(); } },
+      campo("Regime", h("select", { id: "regime", onchange: (e) => { const antes = d.regime; d.regime = e.target.value; blocoSimples.hidden = d.regime !== "SIMPLES"; blocoPresumido.hidden = !foraDoSimples(); aoTrocarRegime(antes); if (d.regime === "SIMPLES") simula(); } },
         h("option", { value: "MEI", selected: d.regime === "MEI" }, "MEI (Microempreendedor Individual)"),
         h("option", { value: "SIMPLES", selected: d.regime === "SIMPLES" }, "Simples Nacional (ME ou EPP)"),
-        h("option", { value: "NORMAL", selected: d.regime === "NORMAL" }, "Lucro Presumido (fora do Simples)"))),
+        h("option", { value: "NORMAL", selected: d.regime === "NORMAL" }, "Lucro Presumido (fora do Simples)"),
+        h("option", { value: "REAL", selected: d.regime === "REAL" }, "Lucro Real (fora do Simples)"))),
       campoCidade("Cidade do cadastro do CNPJ", d.municipio, d.cidade, (cod, nome) => { d.municipio = cod; d.cidade = nome; }),
       campo("Inscrição municipal (se tiver)", entrada(d.inscricao_municipal, (v) => { d.inscricao_municipal = v; })),
       h("div", { class: "linha" },
