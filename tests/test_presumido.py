@@ -109,3 +109,72 @@ def test_pela_tela_do_cadastro_a_nota(emissor, governo):
     assert r["liquido"] == "R$ 948,50"                                           # 1000 - 15 - 36,50
     r = _chama("emitir", nota=form)
     assert r["ok"] and r["dado"]["ok"], json.dumps(r, ensure_ascii=True)[:1500]
+
+
+# --- lucro real: mesma nota do presumido, com PIS e COFINS não cumulativos e sem IRPJ/CSLL por nota -------
+
+def nota_real():
+    from notadireta import real
+
+    n = nota_simples()
+    n.emitente.regime = D.REAL
+    n.emitente.aliq_iss = Decimal("5.00")
+    n.emitente.aliq_pis, n.emitente.aliq_cofins = real.PIS, real.COFINS
+    n.trib.perc_tributos_sn = None
+    return n
+
+
+def test_percentuais_do_lucro_real():
+    from notadireta import real
+
+    assert (real.PIS, real.COFINS) == (Decimal("1.65"), Decimal("7.60"))
+    assert real.federal(None, None) == Decimal("9.25")                       # só PIS e COFINS
+    assert real.federal(Decimal("0.65"), Decimal("3.00")) == Decimal("3.65")  # atividade que ficou no cumulativo
+    assert D.REGIMES[D.REAL] == D.REGIMES[D.NORMAL] == "1" and D.FORA_DO_SIMPLES == (D.NORMAL, D.REAL)
+
+
+def test_dps_do_lucro_real_passa_no_esquema_oficial(emissor):
+    n = nota_real()
+    emissor.completar(n)
+    assert D.impeditivos(D.validar(n)) == []
+    raiz = D.montar(n)
+    assert D.conferir_esquema(raiz) == []
+    assert _t(raiz, "regTrib/opSimpNac") == "1" and _t(raiz, "regTrib/regApTribSN") is None
+    assert _t(raiz, "totTrib/indTotTrib") is None and _t(raiz, "totTrib/pTotTribSN") is None
+    assert _t(raiz, "totTrib/pTotTrib/pTotTribFed") == "9.25"      # sem IRPJ e CSLL, que são sobre o lucro do período
+    assert _t(raiz, "totTrib/pTotTrib/pTotTribMun") == "5.00"
+    # PIS e COFINS não cumulativos: valor = base x alíquota (E0694, E0696)
+    assert _t(raiz, "piscofins/CST") == "01" and _t(raiz, "piscofins/vBCPisCofins") == "1500.00"
+    assert _t(raiz, "piscofins/pAliqPis") == "1.65" and _t(raiz, "piscofins/pAliqCofins") == "7.60"
+    assert _t(raiz, "piscofins/vPis") == "24.75" and _t(raiz, "piscofins/vCofins") == "114.00"
+
+
+def test_lucro_real_pela_tela_do_cadastro_a_nota(emissor, governo):
+    emissor.banco.salvar_servico({"apelido": "Consultoria", "codigo": "170101", "descricao": "Consultoria", "valor": "1000.00"})
+    emissor._transporte = governo
+    P.iniciar(emissor=emissor)
+    base = {"documento": "11.222.333/0001-81", "nome": "Empresa de Teste Ltda", "municipio": "4314902", "regime": "REAL"}
+    r = _chama("salvar_empresa", dados=base)
+    assert not r["ok"] and "ISS" in r["erro"]
+    r = _chama("salvar_empresa", dados={**base, "aliq_iss": "5,00"})
+    assert r["ok"], r
+    e = r["dado"]["empresa"]
+    assert e["regime"] == "REAL" and e["aliq_pis"] == "1,65" and e["aliq_cofins"] == "7,60"    # padrão não cumulativo
+    cliente = {"documento": "11.444.777/0001-61", "nome": "Cliente S.A.",
+               "endereco": {"cep": "90010000", "logradouro": "Rua A", "numero": "1", "bairro": "Centro", "municipio": "4314902"}}
+    form = {"sem_cliente": False, "cliente": cliente, "servico": {"codigo": "170101", "descricao": "Consultoria em gestão"},
+            "valor": "1.000,00", "ret_irrf": "15,00", "pis_cofins_retidos": True}
+    r = _chama("conferir", nota=form)["dado"]
+    assert r["pode_emitir"], r
+    assert "Lucro real" in r["tributos"][0] and "R$ 142,50" in r["tributos"][0] and "14,25 %" in r["tributos"][0]   # 5 + 1,65 + 7,60
+    assert "IRPJ" in r["tributos"][1] and "lucro do período" in r["tributos"][1]
+    assert [d["nome"] for d in r["detalhe"]] == ["ISS", "PIS", "COFINS"]
+    assert r["liquido"] == "R$ 892,50"                                          # 1000 - 15 - 92,50 (PIS e COFINS retidos)
+    r = _chama("emitir", nota=form)
+    assert r["ok"] and r["dado"]["ok"], json.dumps(r, ensure_ascii=True)[:1500]
+    # a atividade que continua no cumulativo troca as alíquotas e elas ficam
+    r = _chama("salvar_empresa", dados={**base, "aliq_iss": "5,00", "aliq_pis": "0,65", "aliq_cofins": "3,00"})
+    assert r["ok"] and r["dado"]["empresa"]["aliq_pis"] == "0,65" and r["dado"]["empresa"]["regime"] == "REAL"
+    # regime desconhecido é recusado
+    r = _chama("salvar_empresa", dados={**base, "regime": "LUCRO", "aliq_iss": "5,00"})
+    assert not r["ok"] and "Lucro Real" in r["erro"]

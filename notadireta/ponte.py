@@ -20,7 +20,7 @@ import threading
 import traceback
 from decimal import Decimal
 
-from . import atualizacao as canal, banco as B, certificado, consultas, dps, eventos, marca, presumido, remoto, sefin, simples, tabelas
+from . import atualizacao as canal, banco as B, certificado, consultas, dps, eventos, marca, presumido, real, remoto, sefin, simples, tabelas
 from .documentos import (
     decimal_br,
     formata_cep,
@@ -174,8 +174,8 @@ class Ponte:
                 "documento": formata_documento(em.documento), "nome": em.nome, "regime": em.regime,
                 "municipio": em.municipio, "cidade": tabelas.nome_municipio(em.municipio),
                 "inscricao_municipal": em.inscricao_municipal, "fone": em.fone, "email": em.email, "serie": em.serie,
-                "aliq_iss": _numero(em.aliq_iss), "aliq_pis": _numero(presumido.PIS if em.aliq_pis is None else em.aliq_pis),
-                "aliq_cofins": _numero(presumido.COFINS if em.aliq_cofins is None else em.aliq_cofins),
+                "aliq_iss": _numero(em.aliq_iss), "aliq_pis": _numero(_padrao(em.regime).PIS if em.aliq_pis is None else em.aliq_pis),
+                "aliq_cofins": _numero(_padrao(em.regime).COFINS if em.aliq_cofins is None else em.aliq_cofins),
             },
             "rbt12": "" if rbt is None else formata_moeda(Decimal(rbt)).replace("R$ ", ""),
             "folha12": "" if folha is None else formata_moeda(Decimal(folha)).replace("R$ ", ""),
@@ -204,13 +204,13 @@ class Ponte:
             falhas.append("Informe um CNPJ válido.")
         if not em.nome:
             falhas.append("Informe o nome da empresa.")
-        if em.regime not in (dps.MEI, dps.SIMPLES, dps.NORMAL):
-            falhas.append("Escolha o regime: MEI, Simples Nacional ou Lucro Presumido.")
-        if em.regime == dps.NORMAL:
+        if em.regime not in dps.REGIMES:
+            falhas.append("Escolha o regime: MEI, Simples Nacional, Lucro Presumido ou Lucro Real.")
+        if em.regime in dps.FORA_DO_SIMPLES:
             em.aliq_iss = decimal_br(dados.get("aliq_iss"))
             pis, cofins = decimal_br(dados.get("aliq_pis")), decimal_br(dados.get("aliq_cofins"))
-            em.aliq_pis = presumido.PIS if pis is None else pis
-            em.aliq_cofins = presumido.COFINS if cofins is None else cofins
+            em.aliq_pis = _padrao(em.regime).PIS if pis is None else pis
+            em.aliq_cofins = _padrao(em.regime).COFINS if cofins is None else cofins
             if em.aliq_iss is None or not (Decimal("0") < em.aliq_iss <= Decimal("5")):
                 falhas.append("Informe a alíquota do ISS da sua cidade para o seu serviço (de 2% a 5%).")
             if not (Decimal("0") <= em.aliq_pis < Decimal("100")) or not (Decimal("0") <= em.aliq_cofins < Decimal("100")):
@@ -474,7 +474,7 @@ class Ponte:
             t.ret_csll = _dinheiro(f.get("ret_csll"))
             t.ret_cp = _dinheiro(f.get("ret_cp"))
             t.perc_tributos_sn = decimal_br(f.get("perc_sn"))
-        elif em.regime == dps.NORMAL:
+        elif em.regime in dps.FORA_DO_SIMPLES:
             t.retencao_iss = "2" if f.get("iss_retido") else "1"
             # Só vai na nota quando a cidade não está ativa no sistema nacional (E0617, E0619).
             t.aliquota_iss = em.aliq_iss if f.get("informar_aliquota") else None
@@ -558,16 +558,22 @@ class Ponte:
             if n.trib.retencao_iss == "2" and pronta.trib.aliquota_iss is not None:
                 iss_retido = ((valor - desconto) * pronta.trib.aliquota_iss / 100).quantize(Decimal("0.01"))
                 linhas.append(f"ISS retido pelo cliente ({formata_percentual(pronta.trib.aliquota_iss)}): {formata_moeda(iss_retido)}.")
-        elif em.regime == dps.NORMAL:
+        elif em.regime in dps.FORA_DO_SIMPLES:
             tr = pronta.trib
             base = max(valor - desconto, Decimal("0"))
             iss = (em.aliq_iss or Decimal("0")) if tr.trib_issqn == "1" else Decimal("0")
             pis, cofins = tr.aliq_pis or Decimal("0"), tr.aliq_cofins or Decimal("0")
-            partes = (("ISS", iss), ("PIS", pis), ("COFINS", cofins), ("IRPJ", presumido.IRPJ), ("CSLL", presumido.CSLL))
+            partes = (("ISS", iss), ("PIS", pis), ("COFINS", cofins))
+            if em.regime != dps.REAL:   # no lucro real, IRPJ e CSLL incidem sobre o lucro do período, não sobre a nota
+                partes += (("IRPJ", presumido.IRPJ), ("CSLL", presumido.CSLL))
             total = sum((a for _, a in partes), Decimal("0"))
             detalhe = [{"nome": nome, "perc": formata_percentual(a), "valor": formata_moeda(base * a / 100)} for nome, a in partes]
-            linhas.append(f"Lucro presumido: cerca de {formata_moeda(base * total / 100)} de tributos ({formata_percentual(total)} do valor).")
-            linhas.append("Estimativa básica, sem o adicional de 10% do IRPJ. O IBS e a CBS são calculados pelo governo.")
+            if em.regime == dps.REAL:
+                linhas.append(f"Lucro real: cerca de {formata_moeda(base * total / 100)} de tributos sobre esta nota ({formata_percentual(total)} do valor).")
+                linhas.append("O IRPJ e a CSLL não entram aqui: no lucro real incidem sobre o lucro do período. O IBS e a CBS são calculados pelo governo.")
+            else:
+                linhas.append(f"Lucro presumido: cerca de {formata_moeda(base * total / 100)} de tributos ({formata_percentual(total)} do valor).")
+                linhas.append("Estimativa básica, sem o adicional de 10% do IRPJ. O IBS e a CBS são calculados pelo governo.")
             if tr.retencao_iss == "2":
                 iss_retido = (base * iss / 100).quantize(Decimal("0.01"))
                 linhas.append(f"ISS retido pelo cliente ({formata_percentual(iss)}): {formata_moeda(iss_retido)}.")
@@ -763,6 +769,11 @@ class Ponte:
         return {"itens": itens, "tudo_certo": all(i["ok"] is not False for i in itens)}
 
 # --- porta única ----------------------------------------------------------------------
+
+def _padrao(regime: str):
+    """De onde vêm as alíquotas padrão de PIS e COFINS de quem está fora do Simples."""
+    return real if regime == dps.REAL else presumido
+
 
 _ponte: Ponte | None = None
 _trava = threading.Lock()

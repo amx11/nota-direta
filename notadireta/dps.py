@@ -33,8 +33,10 @@ XSD_DPS = Path(__file__).resolve().parent / "dados" / "xsd" / "DPS_v1.02.xsd"
 
 MEI = "MEI"
 SIMPLES = "SIMPLES"
-NORMAL = "NORMAL"
-REGIMES = {MEI: "2", SIMPLES: "3", NORMAL: "1"}  # valor do campo opSimpNac
+NORMAL = "NORMAL"            # lucro presumido
+REAL = "REAL"                # lucro real
+FORA_DO_SIMPLES = (NORMAL, REAL)
+REGIMES = {MEI: "2", SIMPLES: "3", NORMAL: "1", REAL: "1"}  # valor do campo opSimpNac
 
 # A partir desta competência o grupo IBS/CBS é obrigatório (regra E0855).
 INICIO_IBSCBS = dt.date(2026, 10, 1)
@@ -61,7 +63,7 @@ class Endereco:
 class Emitente:
     documento: str = ""          # CNPJ (ou CPF) de quem presta o serviço
     nome: str = ""
-    regime: str = MEI            # MEI, SIMPLES ou NORMAL
+    regime: str = MEI            # MEI, SIMPLES, NORMAL (lucro presumido) ou REAL (lucro real)
     municipio: str = ""          # código IBGE do município do cadastro (cLocEmi)
     inscricao_municipal: str = ""
     fone: str = ""
@@ -371,7 +373,7 @@ def validar(nota: Nota, leiaute: Leiaute | None = None) -> list[Problema]:
                 "Minha empresa: apuração",
                 "Empresa do Simples que recolhe o ISS fora do Simples (acima do sublimite) ainda não é atendida.",
             ))
-    elif em.regime == NORMAL:
+    elif em.regime in FORA_DO_SIMPLES:
         # Fora do Simples: o total de tributos vai em percentuais (pTotTrib). Nem o
         # indicador "não informar" nem o percentual do Simples são aceitos (E0713).
         if tr.perc_tributos_sn is not None:
@@ -610,7 +612,7 @@ def montar(nota: Nota, leiaute: Leiaute | None = None):
     _el(mun, "tpRetISSQN", tr.retencao_iss)
     if tr.aliquota_iss is not None and em.regime != MEI:
         _el(mun, "pAliq", f"{tr.aliquota_iss:.2f}")
-    piscofins = em.regime == NORMAL and tr.aliq_pis is not None and tr.aliq_cofins is not None
+    piscofins = em.regime in FORA_DO_SIMPLES and tr.aliq_pis is not None and tr.aliq_cofins is not None
     if em.regime != MEI and (piscofins or any(v for v in (tr.ret_cp, tr.ret_irrf, tr.ret_csll))):
         fed = _el(trib, "tribFed")
         if piscofins:
@@ -634,7 +636,7 @@ def montar(nota: Nota, leiaute: Leiaute | None = None):
     tot = _el(trib, "totTrib")
     if em.regime == SIMPLES:
         _el(tot, "pTotTribSN", _percentual(tr.perc_tributos_sn or Decimal("0")))
-    elif em.regime == NORMAL:
+    elif em.regime in FORA_DO_SIMPLES:
         pt = _el(tot, "pTotTrib")
         _el(pt, "pTotTribFed", f"{tr.perc_trib_fed or Decimal('0'):.2f}")
         _el(pt, "pTotTribEst", "0.00")
