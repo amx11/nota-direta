@@ -273,6 +273,9 @@ async function telaNota() {
     est.configurado ? null : h("div", { style: "height:16px" }),
 
     h("section", { class: "folha" },
+     h("div", { class: "cabeca-nota" },
+      h("div", { class: "quem" }, h("strong", {}, est.empresa ? est.empresa.nome : "Sua empresa"), h("small", {}, est.empresa ? "CNPJ " + est.empresa.documento : "Cadastre em Empresa")),
+      h("div", { class: "tipo" }, h("strong", {}, "NFS-e"), h("small", {}, est.teste ? "ambiente de teste" : "produção"))),
      h("div", { class: "bloco" },
       passo(1, "Para quem"),
       h("button", { type: "button", class: "escolha" + (nomeCli.startsWith("Escolher") ? " vazio" : ""), onclick: folhaCliente }, nomeCli, detCli ? h("small", {}, detCli) : null),
@@ -368,6 +371,7 @@ function telaResultado() {
     return [
       h("h1", {}, r.demonstracao ? "Nota de demonstração" : "Nota emitida" + (r.teste ? " (teste)" : "")),
       h("div", { class: "carimbo " + (r.demonstracao || r.teste ? "demo" : "emitida") }, r.demonstracao ? "Demonstração" : r.teste ? "Teste" : "Emitida"),
+      r.numero ? h("span", { class: "numerador" }, "Nº " + String(r.numero).padStart(6, "0")) : null,
       r.demonstracao ? aviso("atencao", "Simulação: esta nota NÃO foi enviada ao governo e não tem valor fiscal. No aplicativo Android ela é enviada de verdade.")
         : aviso(r.teste ? "atencao" : "certo", r.texto + (r.teste ? " Emitida no ambiente de teste: não tem valor fiscal." : " O governo já registrou a nota.")),
       h("section", { class: "cartao" },
