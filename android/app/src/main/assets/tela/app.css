@@ -204,3 +204,7 @@ button.elo { border: 0; background: none; color: var(--anil); min-height: 44px; 
 @media (min-width: 1240px) {
   #resumo { position: fixed; top: calc(var(--topo) + 56px); left: calc(var(--lateral) + var(--margem) + 744px); width: 320px; max-height: calc(100vh - var(--topo) - 190px); overflow-y: auto; margin: 0; }
 }
+
+/* Sugestão de cliente já cadastrado, logo abaixo do campo que está sendo digitado */
+.sugestoes:empty { display: none; }
+.sugestoes p { margin: 0 0 8px; }
